@@ -72,7 +72,7 @@ function logout(req, res) {
 
 /**
  * Returns the authenticated user's profile attached by auth middleware (GET /api/auth/me).
- * @param {import('express').Request} req
+ * @param {import('../middleware/auth.middleware').AuthenticatedRequest} req
  * @param {import('express').Response} res
  * @returns {void}
  */

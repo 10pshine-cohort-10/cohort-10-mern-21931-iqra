@@ -34,6 +34,40 @@ function assertPlainObject(payload) {
 }
 
 /**
+ * Normalizes a raw email address by trimming surrounding whitespace and lowercasing.
+ * @param {string} email
+ * @returns {string}
+ */
+function normalizeEmail(email) {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Validates an email address format and ensures domain labels are non-empty.
+ * @param {string} email
+ * @returns {void}
+ */
+function validateEmail(email) {
+  if (
+    email.length === 0 ||
+    email.length > MAX_EMAIL_LENGTH ||
+    CONTROL_CHAR_PATTERN.test(email) ||
+    !EMAIL_PATTERN.test(email)
+  ) {
+    throw new AppError('Valid email is required', 400, 'VALIDATION_ERROR');
+  }
+
+  const [, domain] = email.split('@');
+  const domainLabels = domain.split('.');
+  if (
+    domainLabels.length < 2 ||
+    domainLabels.some((label) => label.length === 0)
+  ) {
+    throw new AppError('Valid email is required', 400, 'VALIDATION_ERROR');
+  }
+}
+
+/**
  * Validates and normalizes an email address.
  * @param {unknown} rawEmail
  * @returns {string}
@@ -43,15 +77,8 @@ function validateAndNormalizeEmail(rawEmail) {
     throw new AppError('Valid email is required', 400, 'VALIDATION_ERROR');
   }
 
-  const normalized = rawEmail.trim().toLowerCase();
-  if (
-    normalized.length === 0 ||
-    normalized.length > MAX_EMAIL_LENGTH ||
-    CONTROL_CHAR_PATTERN.test(normalized) ||
-    !EMAIL_PATTERN.test(normalized)
-  ) {
-    throw new AppError('Valid email is required', 400, 'VALIDATION_ERROR');
-  }
+  const normalized = normalizeEmail(rawEmail);
+  validateEmail(normalized);
 
   return normalized;
 }

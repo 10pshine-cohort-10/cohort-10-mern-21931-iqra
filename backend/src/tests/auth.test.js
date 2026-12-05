@@ -29,6 +29,13 @@ describe('Local User Authentication', function () {
   let userCounter = 0;
 
   /**
+   * Database row returned when inspecting stored password hashes in tests.
+   * @typedef {Object} UserAuthCheckRow
+   * @property {string} email
+   * @property {string | null} password_hash
+   */
+
+  /**
    * Generates a unique email for isolated test cases.
    * @param {string} [label]
    * @returns {string}
@@ -141,18 +148,20 @@ describe('Local User Authentication', function () {
       expect(res.body.user).to.not.have.property('password_hash');
       expect(res.body.user).to.not.have.property('passwordHash');
 
+      /** @type {[UserAuthCheckRow[], unknown]} */
       const [rows] = await pool.execute(
         'SELECT email, password_hash FROM users WHERE email = ?',
         [expectedEmail]
       );
       expect(rows).to.have.lengthOf(1);
+      // password_hash is nullable in schema.sql for OAuth-only users; local registration must store a bcrypt hash
       expect(rows[0].password_hash).to.be.a('string');
       expect(rows[0].password_hash).to.not.equal(plainPassword);
       expect(rows[0].password_hash).to.match(/^\$2[aby]\$/);
 
       const matches = await bcrypt.compare(
         plainPassword,
-        rows[0].password_hash
+        /** @type {string} */ (rows[0].password_hash)
       );
       expect(matches).to.equal(true);
     });
@@ -167,6 +176,21 @@ describe('Local User Authentication', function () {
           fullName: 'Valid Name',
           email: makeTestEmail('long-pw'),
           password: 'a'.repeat(73),
+        },
+        {
+          fullName: 'Valid Name',
+          email: 'alice@example..com',
+          password: 'StrongPassword123!',
+        },
+        {
+          fullName: 'Valid Name',
+          email: 'alice@.example.com',
+          password: 'StrongPassword123!',
+        },
+        {
+          fullName: 'Valid Name',
+          email: 'alice@example.com.',
+          password: 'StrongPassword123!',
         },
       ];
 
@@ -439,6 +463,11 @@ describe('Local User Authentication', function () {
       expect(() => validateAuthConfig()).to.throw(
         'Server authentication configuration is invalid'
       );
+
+      process.env.JWT_EXPIRES_IN = '100000000d';
+      expect(() => validateAuthConfig()).to.throw(
+        'Server authentication configuration is invalid'
+      );
     });
 
     it('matches cookie attributes between login and logout including optional domain', async function () {
@@ -476,9 +505,38 @@ describe('Local User Authentication', function () {
           JWT_SECRET: 'weak',
         },
         encoding: 'utf8',
+        timeout: 5000,
       });
 
-      expect(result.status).to.not.equal(0);
+      expect(result.error).to.equal(undefined);
+      expect(result.signal).to.equal(null);
+      expect(result.status).to.equal(1);
+    });
+
+    it('maps oversized payloads (413) and unsupported charsets (415) safely', async function () {
+      const oversizedPayload = {
+        fullName: 'Large Payload User',
+        email: makeTestEmail('oversized'),
+        password: 'StrongPassword123!',
+        padding: 'x'.repeat(12 * 1024),
+      };
+
+      const tooLargeRes = await request(app)
+        .post('/api/auth/register')
+        .send(oversizedPayload);
+
+      expect(tooLargeRes.status).to.equal(413);
+      expect(tooLargeRes.body.status).to.equal('error');
+      expect(tooLargeRes.body.code).to.equal('PAYLOAD_TOO_LARGE');
+
+      const unsupportedCharsetRes = await request(app)
+        .post('/api/auth/login')
+        .set('Content-Type', 'application/json; charset=latin1')
+        .send('{"email":"user@example.com","password":"StrongPassword123!"}');
+
+      expect(unsupportedCharsetRes.status).to.equal(415);
+      expect(unsupportedCharsetRes.body.status).to.equal('error');
+      expect(unsupportedCharsetRes.body.code).to.equal('UNSUPPORTED_MEDIA_TYPE');
     });
 
     it('handles unexpected database errors without leaking SQL details', async function () {

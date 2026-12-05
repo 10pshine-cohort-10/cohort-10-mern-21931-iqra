@@ -5,6 +5,7 @@ const AUTH_COOKIE_NAME = 'token';
 const DEFAULT_JWT_EXPIRES_IN = '1d';
 const MIN_JWT_SECRET_LENGTH = 32;
 const MAX_BIGINT_UNSIGNED = 18446744073709551615n;
+const MAX_JS_DATE_MS = 8640000000000000;
 const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
 
 /**
@@ -48,6 +49,37 @@ function getJwtExpiresIn() {
 }
 
 /**
+ * Validates computed expiration seconds and cookie maxAge against safe integer and JS Date bounds.
+ * @param {number} expiresInSeconds
+ * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
+ */
+function buildValidatedExpiration(expiresInSeconds) {
+  const maxAgeMs = expiresInSeconds * 1000;
+  const expiresAtMs = Date.now() + maxAgeMs;
+
+  if (
+    !Number.isSafeInteger(expiresInSeconds) ||
+    expiresInSeconds <= 0 ||
+    !Number.isSafeInteger(maxAgeMs) ||
+    maxAgeMs <= 0 ||
+    !Number.isFinite(expiresAtMs) ||
+    expiresAtMs > MAX_JS_DATE_MS ||
+    Number.isNaN(new Date(expiresAtMs).getTime())
+  ) {
+    throw new AppError(
+      'Server authentication configuration is invalid',
+      500,
+      'CONFIG_ERROR'
+    );
+  }
+
+  return {
+    expiresInSeconds,
+    maxAgeMs,
+  };
+}
+
+/**
  * Parses and validates JWT_EXPIRES_IN into aligned second and millisecond values.
  * Supports positive integer seconds (e.g. "900") or timespans with s/m/h/d/w units.
  * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
@@ -56,18 +88,7 @@ function getJwtExpiration() {
   const raw = getJwtExpiresIn();
 
   if (POSITIVE_INT_PATTERN.test(raw)) {
-    const seconds = Number(raw);
-    if (!Number.isSafeInteger(seconds) || seconds <= 0) {
-      throw new AppError(
-        'Server authentication configuration is invalid',
-        500,
-        'CONFIG_ERROR'
-      );
-    }
-    return {
-      expiresInSeconds: seconds,
-      maxAgeMs: seconds * 1000,
-    };
+    return buildValidatedExpiration(Number(raw));
   }
 
   const match = /^([1-9]\d*)([smhdw])$/i.exec(raw);
@@ -89,20 +110,7 @@ function getJwtExpiration() {
     w: 7 * 24 * 60 * 60,
   };
 
-  const expiresInSeconds = amount * secondsPerUnit[unit];
-  const maxAgeMs = expiresInSeconds * 1000;
-  if (!Number.isSafeInteger(maxAgeMs) || expiresInSeconds <= 0) {
-    throw new AppError(
-      'Server authentication configuration is invalid',
-      500,
-      'CONFIG_ERROR'
-    );
-  }
-
-  return {
-    expiresInSeconds,
-    maxAgeMs,
-  };
+  return buildValidatedExpiration(amount * secondsPerUnit[unit]);
 }
 
 /**

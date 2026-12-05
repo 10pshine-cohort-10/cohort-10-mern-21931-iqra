@@ -4,6 +4,11 @@ const AppError = require('../utils/appError');
 const { AUTH_COOKIE_NAME, verifyAuthToken } = require('../utils/jwt');
 
 /**
+ * Express request augmented with the verified public user attached by `authenticate`.
+ * @typedef {import('express').Request & { user: import('../services/auth.service').PublicUser }} AuthenticatedRequest
+ */
+
+/**
  * Verifies the JWT cookie, loads the authenticated user, and attaches it to req.user.
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -55,7 +60,7 @@ async function authenticate(req, res, next) {
       );
     }
 
-    req.user = toPublicUser(user);
+    /** @type {AuthenticatedRequest} */ (req).user = toPublicUser(user);
     return next();
   } catch (error) {
     return next(error);
