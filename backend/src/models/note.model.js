@@ -26,6 +26,8 @@ const pool = require('../config/database');
  * @typedef {Object} PaginatedNotesResult
  * @property {NoteRecord[]} notes
  * @property {number} total
+ *
+ * @typedef {import('mysql2/promise').RowDataPacket & { total: number | string }} CountRow
  */
 
 const NOTE_COLUMNS = 'id, user_id, title, content, created_at, updated_at';
@@ -40,6 +42,7 @@ async function createNote({ userId, title, content = null }) {
     VALUES (?, ?, ?)
   `;
 
+  /** @type {[import('mysql2/promise').ResultSetHeader, unknown]} */
   const [result] = await pool.execute(sql, [
     userId,
     title,
@@ -79,6 +82,7 @@ async function findNotesByUserId(userId, { limit = 20, offset = 0 } = {}) {
     WHERE user_id = ?
   `;
 
+  /** @type {[[import('mysql2/promise').RowDataPacket[], unknown], [CountRow[], unknown]]} */
   const [[rows], [countRows]] = await Promise.all([
     pool.execute(listSql, [userId, limit, offset]),
     pool.execute(countSql, [userId]),
@@ -112,6 +116,7 @@ async function findNoteByIdAndUserId(noteId, userId) {
     LIMIT 1
   `;
 
+  /** @type {[import('mysql2/promise').RowDataPacket[], unknown]} */
   const [rows] = await pool.execute(sql, [noteId, userId]);
 
   if (rows.length === 0) {
@@ -160,7 +165,9 @@ async function updateNoteByIdAndUserId(noteId, userId, updates) {
     WHERE id = ? AND user_id = ?
   `;
 
-  await pool.execute(sql, [...values, noteId, userId]);
+  await /** @type {Promise<[import('mysql2/promise').ResultSetHeader, unknown]>} */ (
+    pool.execute(sql, [...values, noteId, userId])
+  );
 
   return findNoteByIdAndUserId(noteId, userId);
 }
@@ -185,6 +192,7 @@ async function deleteNoteByIdAndUserId(noteId, userId) {
     WHERE id = ? AND user_id = ?
   `;
 
+  /** @type {[import('mysql2/promise').ResultSetHeader, unknown]} */
   const [result] = await pool.execute(sql, [noteId, userId]);
 
   return result.affectedRows > 0;

@@ -26,6 +26,16 @@ describe('Notes CRUD API', function () {
    */
 
   /**
+   * Serialized public note shape returned by the Notes HTTP API.
+   * @typedef {Object} NoteApiResponse
+   * @property {number | string} id
+   * @property {string} title
+   * @property {string | null} content
+   * @property {string} createdAt
+   * @property {string} updatedAt
+   */
+
+  /**
    * Creates an isolated test user in MySQL and returns its ID and auth cookie header.
    * Minting the JWT cookie directly avoids exhausting auth rate limits across test suites.
    * @param {string} [label]
@@ -118,21 +128,23 @@ describe('Notes CRUD API', function () {
 
       expect(res.status).to.equal(201);
       expect(res.body.status).to.equal('success');
-      expect(res.body.note).to.be.an('object');
-      expect(res.body.note.id).to.not.be.undefined;
-      expect(res.body.note.title).to.equal('Project Kickoff');
-      expect(res.body.note.content).to.equal(
+      /** @type {NoteApiResponse} */
+      const createdNote = res.body.note;
+      expect(createdNote).to.be.an('object');
+      expect(createdNote.id).to.not.be.undefined;
+      expect(createdNote.title).to.equal('Project Kickoff');
+      expect(createdNote.content).to.equal(
         '<p>Agenda <strong>items</strong></p>'
       );
-      expect(res.body.note).to.have.property('createdAt');
-      expect(res.body.note).to.have.property('updatedAt');
-      expect(res.body.note).to.not.have.property('user_id');
-      expect(res.body.note).to.not.have.property('userId');
+      expect(createdNote).to.have.property('createdAt');
+      expect(createdNote).to.have.property('updatedAt');
+      expect(createdNote).to.not.have.property('user_id');
+      expect(createdNote).to.not.have.property('userId');
 
       /** @type {[NoteDbRow[], unknown]} */
       const [rows] = await pool.execute(
         'SELECT id, user_id, title, content, created_at, updated_at FROM notes WHERE id = ?',
-        [res.body.note.id]
+        [createdNote.id]
       );
       expect(rows).to.have.lengthOf(1);
       expect(String(rows[0].user_id)).to.equal(String(owner.userId));
@@ -148,7 +160,9 @@ describe('Notes CRUD API', function () {
         .send({ title: 'No Content Note' });
 
       expect(nullRes.status).to.equal(201);
-      expect(nullRes.body.note.content).to.equal(null);
+      /** @type {NoteApiResponse} */
+      const nullNote = nullRes.body.note;
+      expect(nullNote.content).to.equal(null);
 
       const emptyRes = await request(app)
         .post('/api/notes')
@@ -156,7 +170,9 @@ describe('Notes CRUD API', function () {
         .send({ title: 'Empty Content Note', content: '' });
 
       expect(emptyRes.status).to.equal(201);
-      expect(emptyRes.body.note.content).to.equal('');
+      /** @type {NoteApiResponse} */
+      const emptyNote = emptyRes.body.note;
+      expect(emptyNote.content).to.equal('');
     });
 
     it('rejects invalid titles, invalid content types, and unexpected fields like userId', async function () {
@@ -227,7 +243,11 @@ describe('Notes CRUD API', function () {
         offset: 0,
       });
       expect(page1.body.notes).to.have.lengthOf(2);
-      expect(page1.body.notes.map((n) => String(n.id))).to.deep.equal([
+      /** @type {NoteApiResponse[]} */
+      const page1Notes = page1.body.notes;
+      expect(
+        page1Notes.map((/** @type {NoteApiResponse} */ n) => String(n.id))
+      ).to.deep.equal([
         String(note3.id),
         String(note2.id),
       ]);
@@ -242,8 +262,10 @@ describe('Notes CRUD API', function () {
         limit: 2,
         offset: 2,
       });
-      expect(page2.body.notes).to.have.lengthOf(1);
-      expect(String(page2.body.notes[0].id)).to.equal(String(note1.id));
+      /** @type {NoteApiResponse[]} */
+      const page2Notes = page2.body.notes;
+      expect(page2Notes).to.have.lengthOf(1);
+      expect(String(page2Notes[0].id)).to.equal(String(note1.id));
 
       const defaultPage = await request(app)
         .get('/api/notes')
@@ -255,8 +277,10 @@ describe('Notes CRUD API', function () {
         limit: 20,
         offset: 0,
       });
-      expect(defaultPage.body.notes).to.have.lengthOf(3);
-      for (const note of defaultPage.body.notes) {
+      /** @type {NoteApiResponse[]} */
+      const defaultNotes = defaultPage.body.notes;
+      expect(defaultNotes).to.have.lengthOf(3);
+      for (const note of defaultNotes) {
         expect(note).to.not.have.property('user_id');
         expect(note.title).to.not.equal('User B Private Note');
       }
@@ -301,9 +325,11 @@ describe('Notes CRUD API', function () {
 
       expect(foundRes.status).to.equal(200);
       expect(foundRes.body.status).to.equal('success');
-      expect(String(foundRes.body.note.id)).to.equal(String(created.id));
-      expect(foundRes.body.note.title).to.equal('Single Note');
-      expect(foundRes.body.note).to.not.have.property('user_id');
+      /** @type {NoteApiResponse} */
+      const foundNote = foundRes.body.note;
+      expect(String(foundNote.id)).to.equal(String(created.id));
+      expect(foundNote.title).to.equal('Single Note');
+      expect(foundNote).to.not.have.property('user_id');
 
       const missingRes = await request(app)
         .get('/api/notes/999999999')
@@ -362,8 +388,10 @@ describe('Notes CRUD API', function () {
         .send({ title: 'Updated Title' });
 
       expect(titleOnlyRes.status).to.equal(200);
-      expect(titleOnlyRes.body.note.title).to.equal('Updated Title');
-      expect(titleOnlyRes.body.note.content).to.equal('<p>Original Content</p>');
+      /** @type {NoteApiResponse} */
+      const titleUpdatedNote = titleOnlyRes.body.note;
+      expect(titleUpdatedNote.title).to.equal('Updated Title');
+      expect(titleUpdatedNote.content).to.equal('<p>Original Content</p>');
 
       const contentOnlyRes = await request(app)
         .patch(`/api/notes/${created.id}`)
@@ -373,8 +401,10 @@ describe('Notes CRUD API', function () {
         });
 
       expect(contentOnlyRes.status).to.equal(200);
-      expect(contentOnlyRes.body.note.title).to.equal('Updated Title');
-      expect(contentOnlyRes.body.note.content).to.equal('<p>Updated</p>');
+      /** @type {NoteApiResponse} */
+      const contentUpdatedNote = contentOnlyRes.body.note;
+      expect(contentUpdatedNote.title).to.equal('Updated Title');
+      expect(contentUpdatedNote.content).to.equal('<p>Updated</p>');
     });
 
     it('succeeds when updating a note with identical existing values (does not return 404)', async function () {
@@ -395,8 +425,10 @@ describe('Notes CRUD API', function () {
 
       expect(res.status).to.equal(200);
       expect(res.body.status).to.equal('success');
-      expect(res.body.note.title).to.equal('Same Title');
-      expect(res.body.note.content).to.equal('<p>Same Content</p>');
+      /** @type {NoteApiResponse} */
+      const unchangedNote = res.body.note;
+      expect(unchangedNote.title).to.equal('Same Title');
+      expect(unchangedNote.content).to.equal('<p>Same Content</p>');
     });
 
     it('rejects empty bodies, invalid values, and unexpected fields on PATCH', async function () {
@@ -544,19 +576,21 @@ describe('Notes CRUD API', function () {
         });
 
       expect(res.status).to.equal(201);
-      expect(res.body.note.content).to.equal(expectedCleanHtml);
-      expect(res.body.note.content).to.not.include('<script');
-      expect(res.body.note.content).to.not.include('<iframe');
-      expect(res.body.note.content).to.not.include('<img');
-      expect(res.body.note.content).to.not.include('onclick');
-      expect(res.body.note.content).to.not.include('onerror');
-      expect(res.body.note.content).to.not.include('javascript:');
-      expect(res.body.note.content).to.not.include('//evil.example');
+      /** @type {NoteApiResponse} */
+      const sanitizedNote = res.body.note;
+      expect(sanitizedNote.content).to.equal(expectedCleanHtml);
+      expect(sanitizedNote.content).to.not.include('<script');
+      expect(sanitizedNote.content).to.not.include('<iframe');
+      expect(sanitizedNote.content).to.not.include('<img');
+      expect(sanitizedNote.content).to.not.include('onclick');
+      expect(sanitizedNote.content).to.not.include('onerror');
+      expect(sanitizedNote.content).to.not.include('javascript:');
+      expect(sanitizedNote.content).to.not.include('//evil.example');
 
       /** @type {[NoteDbRow[], unknown]} */
       const [rows] = await pool.execute(
         'SELECT content FROM notes WHERE id = ?',
-        [res.body.note.id]
+        [sanitizedNote.id]
       );
       expect(rows[0].content).to.equal(expectedCleanHtml);
     });
@@ -576,7 +610,9 @@ describe('Notes CRUD API', function () {
         });
 
       expect(createRes.status).to.equal(201);
-      expect(createRes.body.note.title).to.equal(sqliString);
+      /** @type {NoteApiResponse} */
+      const sqliNote = createRes.body.note;
+      expect(sqliNote.title).to.equal(sqliString);
 
       const injectedIdRes = await request(app)
         .get(`/api/notes/${encodeURIComponent('1 OR 1=1')}`)
@@ -589,7 +625,9 @@ describe('Notes CRUD API', function () {
         .get('/api/notes')
         .set('Cookie', owner.cookie);
       expect(listRes.status).to.equal(200);
-      expect(listRes.body.notes).to.have.lengthOf(1);
+      /** @type {NoteApiResponse[]} */
+      const listedNotes = listRes.body.notes;
+      expect(listedNotes).to.have.lengthOf(1);
     });
 
     it('allows notes payloads above 10 KB up to 128 KB, rejects >128 KB, and preserves auth 10 KB limit', async function () {
@@ -605,7 +643,9 @@ describe('Notes CRUD API', function () {
         });
 
       expect(allowedRes.status).to.equal(201);
-      expect(allowedRes.body.note.content).to.have.lengthOf(20 * 1024);
+      /** @type {NoteApiResponse} */
+      const mediumNote = allowedRes.body.note;
+      expect(mediumNote.content).to.have.lengthOf(20 * 1024);
 
       const oversizedNoteRes = await request(app)
         .post('/api/notes')

@@ -93,23 +93,34 @@ async function createUser({
     VALUES (?, ?, ?, ?)
   `;
 
+  const connection = await pool.getConnection();
   try {
+    await connection.beginTransaction();
+
     /** @type {[import('mysql2/promise').ResultSetHeader, unknown]} */
-    const [result] = await pool.execute(sql, [
+    const [result] = await connection.execute(sql, [
       fullName,
       email,
       passwordHash,
       googleId,
     ]);
 
-    const createdUser = await findUserById(result.insertId);
+    const createdUser = await findUserById(result.insertId, connection);
     if (!createdUser) {
       throw new Error('Failed to retrieve newly created user');
     }
 
+    await connection.commit();
     return createdUser;
   } catch (error) {
+    try {
+      await connection.rollback();
+    } catch {
+      // Preserve the original insert/lookup error.
+    }
     rethrowCreateUserError(error);
+  } finally {
+    connection.release();
   }
 }
 
@@ -143,9 +154,10 @@ async function findUserByEmail(email) {
 /**
  * Finds a user by primary key ID without exposing password_hash.
  * @param {number | string | bigint} id
+ * @param {import('mysql2/promise').Pool | import('mysql2/promise').PoolConnection} [executor=pool]
  * @returns {Promise<UserRecord | null>}
  */
-async function findUserById(id) {
+async function findUserById(id, executor = pool) {
   if (id === null || id === undefined) {
     return null;
   }
@@ -158,7 +170,7 @@ async function findUserById(id) {
   `;
 
   /** @type {[import('mysql2/promise').RowDataPacket[], unknown]} */
-  const [rows] = await pool.execute(sql, [id]);
+  const [rows] = await executor.execute(sql, [id]);
 
   if (rows.length === 0) {
     return null;
