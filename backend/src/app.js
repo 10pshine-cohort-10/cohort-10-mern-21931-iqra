@@ -29,7 +29,6 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10kb' }));
 app.use(cookieParser());
 app.use(
   pinoHttp({
@@ -54,7 +53,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', express.json({ limit: '10kb' }), authRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
