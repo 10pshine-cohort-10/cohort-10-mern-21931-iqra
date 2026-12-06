@@ -5,6 +5,7 @@ const cookieParser = require('cookie-parser');
 const pinoHttp = require('pino-http');
 
 const authRoutes = require('./routes/auth.routes');
+const noteRoutes = require('./routes/note.routes');
 const {
   notFoundHandler,
   errorHandler,
@@ -54,6 +55,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', express.json({ limit: '10kb' }), authRoutes);
+app.use('/api/notes', express.json({ limit: '128kb' }), noteRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
