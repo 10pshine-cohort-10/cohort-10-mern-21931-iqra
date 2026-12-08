@@ -2,6 +2,16 @@ require('dotenv').config();
 
 const app = require('./app');
 const logger = require('pino')();
+const { validateAuthConfig } = require('./utils/jwt');
+
+if (process.env.NODE_ENV === 'production') {
+  try {
+    validateAuthConfig();
+  } catch (err) {
+    logger.fatal({ err }, 'Invalid authentication configuration for production');
+    process.exit(1);
+  }
+}
 
 /**
  * Server port configuration.

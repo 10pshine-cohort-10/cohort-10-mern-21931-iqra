@@ -1,7 +1,14 @@
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');
 const pinoHttp = require('pino-http');
+
+const authRoutes = require('./routes/auth.routes');
+const {
+  notFoundHandler,
+  errorHandler,
+} = require('./middleware/error.middleware');
 
 const app = express();
 
@@ -10,11 +17,29 @@ const app = express();
  * @type {import('express').Express}
  */
 
+const corsOrigin = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim())
+  : process.env.NODE_ENV !== 'production';
+
 // Security and request middleware
 app.use(helmet());
-app.use(cors());
+app.use(
+  cors({
+    origin: corsOrigin,
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '10kb' }));
-app.use(pinoHttp());
+app.use(cookieParser());
+app.use(
+  pinoHttp({
+    redact: [
+      'req.headers.authorization',
+      'req.headers.cookie',
+      'res.headers["set-cookie"]',
+    ],
+  })
+);
 
 /**
  * Health check endpoint.
@@ -28,5 +53,10 @@ app.get('/api/health', (req, res) => {
     message: 'Notes API is running',
   });
 });
+
+app.use('/api/auth', authRoutes);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 module.exports = app;
