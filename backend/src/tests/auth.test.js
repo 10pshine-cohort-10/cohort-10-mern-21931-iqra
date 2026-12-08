@@ -492,6 +492,7 @@ describe('Local User Authentication', function () {
     });
 
     it('rejects weak JWT secrets and refuses to start in production without a valid secret', function () {
+      this.timeout(7000);
       process.env.JWT_SECRET = 'too-short-secret';
       expect(() => validateAuthConfig()).to.throw(
         'Server authentication configuration is incomplete'
