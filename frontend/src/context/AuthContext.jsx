@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import apiClient from '../api/apiClient';
+import { loginUser, logoutUser } from '../api/authApi';
 import { AuthContext } from './auth-context';
 
 export function AuthProvider({ children }) {
@@ -12,6 +13,17 @@ export function AuthProvider({ children }) {
   }, []);
 
   const clearAuthUser = useCallback(() => {
+    setUser(null);
+  }, []);
+
+  const login = useCallback(async (credentials) => {
+    const data = await loginUser(credentials);
+    setUser(data?.user ?? null);
+    return data;
+  }, []);
+
+  const logout = useCallback(async () => {
+    await logoutUser();
     setUser(null);
   }, []);
 
@@ -50,8 +62,10 @@ export function AuthProvider({ children }) {
       isLoading,
       setAuthUser,
       clearAuthUser,
+      login,
+      logout,
     }),
-    [user, isLoading, setAuthUser, clearAuthUser]
+    [user, isLoading, setAuthUser, clearAuthUser, login, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
