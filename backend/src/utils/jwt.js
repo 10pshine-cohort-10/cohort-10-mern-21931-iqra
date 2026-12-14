@@ -10,6 +10,7 @@ const DEFAULT_REFRESH_TOKEN_EXPIRES_IN = '7d';
 const MIN_JWT_SECRET_LENGTH = 32;
 const MAX_BIGINT_UNSIGNED = 18446744073709551615n;
 const MAX_JS_DATE_MS = 8640000000000000;
+const MAX_MYSQL_DATETIME_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 499);
 const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
 const REFRESH_TOKEN_BYTES = 32;
 
@@ -141,7 +142,15 @@ function getJwtExpiration() {
  * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
  */
 function getRefreshTokenExpiration() {
-  return parseValidatedDuration(getRefreshTokenExpiresIn());
+  const expiration = parseValidatedDuration(getRefreshTokenExpiresIn());
+  if (Date.now() + expiration.maxAgeMs > MAX_MYSQL_DATETIME_MS) {
+    throw new AppError(
+      'Server authentication configuration is invalid',
+      500,
+      'CONFIG_ERROR'
+    );
+  }
+  return expiration;
 }
 
 /**

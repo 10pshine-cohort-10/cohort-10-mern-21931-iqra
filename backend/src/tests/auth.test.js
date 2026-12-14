@@ -700,6 +700,41 @@ describe('Local User Authentication', function () {
     });
   });
 
+  describe('Refresh rate-limit configuration', function () {
+    it('uses the default only when unset and rejects invalid configured limits', function () {
+      const middlewarePath = path.resolve(
+        __dirname,
+        '../middleware/rateLimit.middleware.js'
+      );
+      const loadMiddleware = `require(${JSON.stringify(middlewarePath)})`;
+      const defaultEnv = { ...process.env };
+      delete defaultEnv.REFRESH_RATE_LIMIT_MAX;
+
+      const defaultResult = spawnSync(process.execPath, ['-e', loadMiddleware], {
+        env: defaultEnv,
+        encoding: 'utf8',
+      });
+      expect(defaultResult.status).to.equal(0);
+
+      const validResult = spawnSync(process.execPath, ['-e', loadMiddleware], {
+        env: { ...process.env, REFRESH_RATE_LIMIT_MAX: '17' },
+        encoding: 'utf8',
+      });
+      expect(validResult.status).to.equal(0);
+
+      for (const value of ['invalid', '1.5', '0', '-1', '9007199254740992']) {
+        const result = spawnSync(process.execPath, ['-e', loadMiddleware], {
+          env: { ...process.env, REFRESH_RATE_LIMIT_MAX: value },
+          encoding: 'utf8',
+        });
+        expect(result.status, value).to.equal(1);
+        expect(result.stderr).to.include(
+          'REFRESH_RATE_LIMIT_MAX must be a positive integer'
+        );
+      }
+    });
+  });
+
   describe('Refresh Token Authentication (POST /api/auth/refresh & Session Revocation)', function () {
     it('refreshes access token, rotates refresh token in the same family, and marks old token used', async function () {
       const session = await createTestRefreshSession('rotate');
@@ -920,10 +955,27 @@ describe('Local User Authentication', function () {
         'Server authentication configuration is invalid'
       );
 
+      process.env.REFRESH_TOKEN_EXPIRES_IN = '3000000d';
+      expect(() => validateAuthConfig()).to.throw(
+        'Server authentication configuration is invalid'
+      );
+
       process.env.REFRESH_TOKEN_EXPIRES_IN = '100000000d';
       expect(() => validateAuthConfig()).to.throw(
         'Server authentication configuration is invalid'
       );
+    });
+
+    it('round-trips refresh-token expiry values using UTC', async function () {
+      const expiresAt = new Date('2040-02-03T04:05:06.789Z');
+      const session = await createTestRefreshSession('utc-expiry', {
+        expiresAt,
+      });
+
+      const tokenRow = await refreshTokenModel.findRefreshTokenByHash(
+        session.tokenHash
+      );
+      expect(tokenRow.expires_at.getTime()).to.equal(expiresAt.getTime());
     });
 
     it('rolls back refresh rotation if JWT signing fails so no partial rotation is committed', async function () {

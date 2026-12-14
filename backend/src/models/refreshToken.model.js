@@ -119,7 +119,7 @@ async function findRefreshTokenByHash(
 async function markRefreshTokenUsed(id, executor = pool) {
   const sql = `
     UPDATE refresh_tokens
-    SET used_at = NOW(6)
+    SET used_at = UTC_TIMESTAMP(6)
     WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL
   `;
 
@@ -142,7 +142,7 @@ async function revokeRefreshTokenFamily(tokenFamilyId, executor = pool) {
 
   const sql = `
     UPDATE refresh_tokens
-    SET revoked_at = NOW(6)
+    SET revoked_at = UTC_TIMESTAMP(6)
     WHERE token_family_id = ? AND revoked_at IS NULL
   `;
 
