@@ -5,6 +5,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, '');
 
 const REFRESH_ENDPOINT = '/api/auth/refresh';
+const AUTH_REFRESH_LOCK_NAME = '10pearls-notes-auth-refresh';
 const AUTH_REFRESH_EXCLUDED_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
@@ -86,13 +87,54 @@ function isRefreshExcludedRequest(config) {
   return AUTH_REFRESH_EXCLUDED_PATHS.has(extractRequestPath(config));
 }
 
+async function runWithAuthRefreshLock(
+  work,
+  lockManager = globalThis.navigator?.locks
+) {
+  if (!lockManager || typeof lockManager.request !== 'function') {
+    const error = new Error(
+      'Cross-tab authentication refresh requires the Web Locks API.'
+    );
+    error.code = 'AUTH_REFRESH_LOCK_UNAVAILABLE';
+    throw error;
+  }
+
+  let lockAcquired = false;
+  try {
+    return await lockManager.request(
+      AUTH_REFRESH_LOCK_NAME,
+      { mode: 'exclusive' },
+      () => {
+        lockAcquired = true;
+        return work();
+      }
+    );
+  } catch (error) {
+    if (lockAcquired) {
+      throw error;
+    }
+
+    const lockError = new Error(
+      'Unable to acquire the authentication refresh lock.'
+    );
+    lockError.code = 'AUTH_REFRESH_LOCK_UNAVAILABLE';
+    throw lockError;
+  }
+}
+
 function refreshAccessSession() {
   if (!refreshPromise) {
     const refreshVersion = authSessionVersion;
-    refreshPromise = apiClient
-      .post(REFRESH_ENDPOINT, undefined, {
-        _skipAuthRefresh: true,
-      })
+    refreshPromise = runWithAuthRefreshLock(async () => {
+      if (refreshVersion !== authSessionVersion) {
+        throw new Error('Authentication session changed before refresh.');
+      }
+      return apiClient.post(
+        REFRESH_ENDPOINT,
+        undefined,
+        { _skipAuthRefresh: true }
+      );
+    })
       .then((response) => {
         if (refreshVersion === authSessionVersion) {
           authHandlers.onSessionRefreshed?.(response.data?.user ?? null);
@@ -100,7 +142,10 @@ function refreshAccessSession() {
         return response.data;
       })
       .catch((refreshError) => {
-        if (refreshVersion === authSessionVersion) {
+        if (
+          refreshVersion === authSessionVersion &&
+          refreshError?.code !== 'AUTH_REFRESH_LOCK_UNAVAILABLE'
+        ) {
           authHandlers.onSessionExpired?.();
         }
         throw refreshError;
@@ -183,8 +228,10 @@ apiClient.interceptors.response.use(
 
 export {
   API_BASE_URL,
+  AUTH_REFRESH_LOCK_NAME,
   advanceAuthSessionVersion,
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
+  runWithAuthRefreshLock,
 };
 export default apiClient;

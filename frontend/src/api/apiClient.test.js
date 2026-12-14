@@ -3,9 +3,44 @@ import test from 'node:test';
 import axios, { AxiosError } from 'axios';
 import apiClient, {
   advanceAuthSessionVersion,
+  AUTH_REFRESH_LOCK_NAME,
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
+  runWithAuthRefreshLock,
 } from './apiClient.js';
+
+function createLockManager() {
+  let lockTail = Promise.resolve();
+
+  return {
+    request(name, options, callback) {
+      assert.equal(name, AUTH_REFRESH_LOCK_NAME);
+      assert.deepEqual(options, { mode: 'exclusive' });
+      const result = lockTail.then(callback);
+      lockTail = result.catch(() => {});
+      return result;
+    },
+  };
+}
+
+function installTestLockManager(lockManager) {
+  const previousNavigator = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'navigator'
+  );
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { locks: lockManager },
+  });
+
+  return () => {
+    if (previousNavigator) {
+      Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    } else {
+      delete globalThis.navigator;
+    }
+  };
+}
 
 function makeResponse(config, data = {}) {
   return {
@@ -50,6 +85,7 @@ test('logout waits for refresh and prevents its response from restoring auth', a
     onSessionExpired: () => expiredEvents.push('expired'),
   });
   const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager(createLockManager());
   let protectedAttempts = 0;
 
   apiClient.defaults.adapter = async (config) => {
@@ -97,6 +133,7 @@ test('logout waits for refresh and prevents its response from restoring auth', a
   } finally {
     restoreHandlers();
     apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
   }
 });
 
@@ -117,6 +154,7 @@ test('a refresh started before successful login cannot replace the new session',
     },
   });
   const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager(createLockManager());
   let protectedAttempts = 0;
 
   apiClient.defaults.adapter = async (config) => {
@@ -157,5 +195,82 @@ test('a refresh started before successful login cannot replace the new session',
   } finally {
     restoreHandlers();
     apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
+  }
+});
+
+test('independent refresh operations using one lock manager run serially', async () => {
+  const lockManager = createLockManager();
+  const events = [];
+  let releaseFirst;
+  let markFirstStarted;
+  const firstStarted = new Promise((resolve) => {
+    markFirstStarted = resolve;
+  });
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  const first = runWithAuthRefreshLock(async () => {
+    events.push('first-start');
+    markFirstStarted();
+    await firstGate;
+    events.push('first-finish');
+  }, lockManager);
+  await firstStarted;
+
+  const second = runWithAuthRefreshLock(async () => {
+    events.push('second-start');
+  }, lockManager);
+
+  await Promise.resolve();
+  assert.deepEqual(events, ['first-start']);
+
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, ['first-start', 'first-finish', 'second-start']);
+});
+
+test('refresh locking fails closed when Web Locks are unavailable', async () => {
+  await assert.rejects(
+    runWithAuthRefreshLock(() => {}, {}),
+    { code: 'AUTH_REFRESH_LOCK_UNAVAILABLE' }
+  );
+});
+
+test('lock acquisition failure does not mark the session expired or send refresh', async () => {
+  let markRequestStarted;
+  const requestStarted = new Promise((resolve) => {
+    markRequestStarted = resolve;
+  });
+  const expiredEvents = [];
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+  const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager({
+    request: () => Promise.reject(new Error('Lock request rejected')),
+  });
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/private') {
+      markRequestStarted();
+      throw unauthorized(config);
+    }
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    const request = apiClient.get('/api/private');
+    await requestStarted;
+    await assert.rejects(
+      request,
+      (error) => error.code === 'AUTH_REFRESH_LOCK_UNAVAILABLE'
+    );
+    assert.deepEqual(expiredEvents, []);
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
   }
 });
