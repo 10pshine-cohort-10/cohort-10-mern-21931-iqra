@@ -79,7 +79,7 @@ function App() {
     );
   }
 
-  return <HomePage onNavigate={navigate} />;
+  return <HomePage onNavigate={navigate} notice={route.notice} />;
 }
 
 export default App;

@@ -5,7 +5,7 @@ import apiClient, {
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
 } from '../api/apiClient';
-import { loginUser, logoutUser } from '../api/authApi';
+import { getApiErrorMessage, loginUser, logoutUser } from '../api/authApi';
 import { createAuthOperationTracker } from './authOperation';
 import { AuthContext } from './auth-context';
 
@@ -50,7 +50,14 @@ export function AuthProvider({ children }) {
     setSessionNotice('');
     setUser(null);
     setIsLoading(false);
-    await logoutAfterPendingRefresh(logoutUser);
+    try {
+      await logoutAfterPendingRefresh(logoutUser);
+    } catch (error) {
+      setSessionNotice(
+        `Unable to complete sign out. Your session may still be active. ${getApiErrorMessage(error, 'Please try again.')}`
+      );
+      throw error;
+    }
   }, []);
 
   const handleSessionRefreshed = useCallback((refreshedUser) => {

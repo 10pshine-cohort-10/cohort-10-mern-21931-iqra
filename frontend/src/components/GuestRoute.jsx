@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useAuth } from '../context/auth-context';
+import { SessionCheckScreen } from './SessionCheckScreen';
 
 export function GuestRoute({ onNavigate, children }) {
   const { user, isLoading } = useAuth();
@@ -10,7 +11,11 @@ export function GuestRoute({ onNavigate, children }) {
     }
   }, [isLoading, user, onNavigate]);
 
-  if (!isLoading && user) {
+  if (isLoading) {
+    return <SessionCheckScreen />;
+  }
+
+  if (user) {
     return null;
   }
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
 import { useAuth } from '../context/auth-context';
 
-export function HomePage({ onNavigate }) {
+export function HomePage({ onNavigate, notice = '' }) {
   const { user, isLoading, logout } = useAuth();
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -94,6 +94,12 @@ export function HomePage({ onNavigate }) {
       </header>
 
       <main className="home-main">
+        {notice && (
+          <div className="alert alert-success" role="status">
+            {notice}
+          </div>
+        )}
+
         {logoutError && (
           <div className="alert alert-error" role="alert">
             {logoutError}
