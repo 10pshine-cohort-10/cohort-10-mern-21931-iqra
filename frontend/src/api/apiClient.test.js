@@ -68,6 +68,56 @@ function unauthorized(config) {
   );
 }
 
+function httpFailure(config, status) {
+  return new AxiosError(
+    `HTTP ${status}`,
+    'ERR_BAD_REQUEST',
+    config,
+    {},
+    {
+      config,
+      data: {},
+      headers: {},
+      status,
+      statusText: `HTTP ${status}`,
+    }
+  );
+}
+
+async function checkRefreshFailure(refreshError, shouldExpire) {
+  const expiredEvents = [];
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+  const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager(createLockManager());
+  let protectedAttempts = 0;
+  let refreshAttempts = 0;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/private') {
+      protectedAttempts += 1;
+      throw unauthorized(config);
+    }
+    if (config.url === '/api/auth/refresh') {
+      refreshAttempts += 1;
+      throw refreshError(config);
+    }
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    await assert.rejects(apiClient.get('/api/private'));
+    assert.equal(expiredEvents.length, shouldExpire ? 1 : 0);
+    assert.equal(protectedAttempts, 1);
+    assert.equal(refreshAttempts, 1);
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
+  }
+}
+
 test('logout waits for refresh and prevents its response from restoring auth', async () => {
   const events = [];
   let releaseRefresh;
@@ -273,4 +323,23 @@ test('lock acquisition failure does not mark the session expired or send refresh
     apiClient.defaults.adapter = previousAdapter;
     restoreLockManager();
   }
+});
+
+test('HTTP 401 from refresh expires the session', async () => {
+  await checkRefreshFailure((config) => httpFailure(config, 401), true);
+});
+
+test('HTTP 429 from refresh does not expire the session', async () => {
+  await checkRefreshFailure((config) => httpFailure(config, 429), false);
+});
+
+test('HTTP 500 from refresh does not expire the session', async () => {
+  await checkRefreshFailure((config) => httpFailure(config, 500), false);
+});
+
+test('network failure from refresh does not expire the session', async () => {
+  await checkRefreshFailure(
+    (config) => new AxiosError('Network Error', 'ERR_NETWORK', config),
+    false
+  );
 });

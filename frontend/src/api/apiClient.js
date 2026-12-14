@@ -144,7 +144,7 @@ function refreshAccessSession() {
       .catch((refreshError) => {
         if (
           refreshVersion === authSessionVersion &&
-          refreshError?.code !== 'AUTH_REFRESH_LOCK_UNAVAILABLE'
+          refreshError?.response?.status === 401
         ) {
           authHandlers.onSessionExpired?.();
         }
