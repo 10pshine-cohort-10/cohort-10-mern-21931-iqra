@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import apiClient, { configureAuthInterceptor } from '../api/apiClient';
+import apiClient, {
+  advanceAuthSessionVersion,
+  configureAuthInterceptor,
+  logoutAfterPendingRefresh,
+} from '../api/apiClient';
 import { loginUser, logoutUser } from '../api/authApi';
+import { createAuthOperationTracker } from './authOperation';
 import { AuthContext } from './auth-context';
 
 export function AuthProvider({ children }) {
@@ -9,30 +14,48 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [sessionNotice, setSessionNotice] = useState('');
   const userRef = useRef(null);
-
-  useEffect(() => {
-    userRef.current = user;
-  }, [user]);
+  const authOperation = useRef(null);
+  if (authOperation.current === null) {
+    authOperation.current = createAuthOperationTracker();
+  }
 
   const clearSessionNotice = useCallback(() => {
     setSessionNotice('');
   }, []);
 
   const login = useCallback(async (credentials) => {
-    const data = await loginUser(credentials);
-    setSessionNotice('');
-    setUser(data?.user ?? null);
-    return data;
+    const operation = authOperation.current.begin();
+    try {
+      const data = await loginUser(credentials);
+      if (authOperation.current.isCurrent(operation)) {
+        advanceAuthSessionVersion();
+        const nextUser = data?.user ?? null;
+        userRef.current = nextUser;
+        setSessionNotice('');
+        setUser(nextUser);
+        setIsLoading(false);
+      }
+      return data;
+    } catch (error) {
+      if (authOperation.current.isCurrent(operation)) {
+        setIsLoading(false);
+      }
+      throw error;
+    }
   }, []);
 
   const logout = useCallback(async () => {
-    await logoutUser();
+    authOperation.current.begin();
+    userRef.current = null;
     setSessionNotice('');
     setUser(null);
+    setIsLoading(false);
+    await logoutAfterPendingRefresh(logoutUser);
   }, []);
 
   const handleSessionRefreshed = useCallback((refreshedUser) => {
     if (refreshedUser) {
+      userRef.current = refreshedUser;
       setSessionNotice('');
       setUser(refreshedUser);
     }
@@ -42,6 +65,7 @@ export function AuthProvider({ children }) {
     if (userRef.current !== null) {
       setSessionNotice('Your session has expired. Please sign in again.');
     }
+    userRef.current = null;
     setUser(null);
   }, []);
 
@@ -56,19 +80,33 @@ export function AuthProvider({ children }) {
     const controller = new AbortController();
 
     async function restoreSession() {
+      const operation = authOperation.current.begin();
       try {
         const response = await apiClient.get('/api/auth/me', {
           signal: controller.signal,
         });
-        if (!controller.signal.aborted) {
-          setUser(response.data?.user ?? null);
+        if (
+          !controller.signal.aborted &&
+          authOperation.current.isCurrent(operation)
+        ) {
+          const restoredUser = response.data?.user ?? null;
+          userRef.current = restoredUser;
+          setUser(restoredUser);
         }
       } catch (error) {
-        if (!axios.isCancel(error) && !controller.signal.aborted) {
+        if (
+          !axios.isCancel(error) &&
+          !controller.signal.aborted &&
+          authOperation.current.isCurrent(operation)
+        ) {
+          userRef.current = null;
           setUser(null);
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          authOperation.current.isCurrent(operation)
+        ) {
           setIsLoading(false);
         }
       }

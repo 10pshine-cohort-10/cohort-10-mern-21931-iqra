@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
+  import.meta.env?.VITE_API_BASE_URL || 'http://localhost:5000'
 ).replace(/\/+$/, '');
 
 const REFRESH_ENDPOINT = '/api/auth/refresh';
@@ -22,6 +22,8 @@ const apiClient = axios.create({
 });
 
 let refreshPromise = null;
+let logoutPromise = null;
+let authSessionVersion = 0;
 let authHandlers = {
   onSessionRefreshed: null,
   onSessionExpired: null,
@@ -86,16 +88,21 @@ function isRefreshExcludedRequest(config) {
 
 function refreshAccessSession() {
   if (!refreshPromise) {
+    const refreshVersion = authSessionVersion;
     refreshPromise = apiClient
       .post(REFRESH_ENDPOINT, undefined, {
         _skipAuthRefresh: true,
       })
       .then((response) => {
-        authHandlers.onSessionRefreshed?.(response.data?.user ?? null);
+        if (refreshVersion === authSessionVersion) {
+          authHandlers.onSessionRefreshed?.(response.data?.user ?? null);
+        }
         return response.data;
       })
       .catch((refreshError) => {
-        authHandlers.onSessionExpired?.();
+        if (refreshVersion === authSessionVersion) {
+          authHandlers.onSessionExpired?.();
+        }
         throw refreshError;
       })
       .finally(() => {
@@ -104,6 +111,28 @@ function refreshAccessSession() {
   }
 
   return refreshPromise;
+}
+
+function advanceAuthSessionVersion() {
+  authSessionVersion += 1;
+}
+
+function logoutAfterPendingRefresh(logoutRequest) {
+  if (logoutPromise) {
+    return logoutPromise;
+  }
+
+  advanceAuthSessionVersion();
+  logoutPromise = (async () => {
+    if (refreshPromise) {
+      await refreshPromise.catch(() => {});
+    }
+    return logoutRequest();
+  })().finally(() => {
+    logoutPromise = null;
+  });
+
+  return logoutPromise;
 }
 
 apiClient.interceptors.response.use(
@@ -131,7 +160,12 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    if (logoutPromise) {
+      return Promise.reject(error);
+    }
+
     originalRequest._retry = true;
+    const requestVersion = authSessionVersion;
 
     try {
       await refreshAccessSession();
@@ -139,9 +173,18 @@ apiClient.interceptors.response.use(
       return Promise.reject(refreshError);
     }
 
+    if (requestVersion !== authSessionVersion) {
+      return Promise.reject(error);
+    }
+
     return apiClient(originalRequest);
   }
 );
 
-export { API_BASE_URL, configureAuthInterceptor };
+export {
+  API_BASE_URL,
+  advanceAuthSessionVersion,
+  configureAuthInterceptor,
+  logoutAfterPendingRefresh,
+};
 export default apiClient;
