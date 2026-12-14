@@ -136,9 +136,9 @@ export function RegisterPage({ onNavigate }) {
           type="password"
           value={formValues.password}
           onChange={handleChange}
-          placeholder="At least 8 characters"
+          placeholder="Create a password"
           autoComplete="new-password"
-          hint="Use 8 to 72 characters."
+          hint="At least 15 characters."
           error={fieldErrors.password}
           disabled={isSubmitting}
         />

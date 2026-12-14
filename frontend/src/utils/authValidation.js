@@ -2,7 +2,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_FULL_NAME_LENGTH = 2;
 const MAX_FULL_NAME_LENGTH = 100;
 const MAX_EMAIL_LENGTH = 255;
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_LENGTH = 15;
 const MAX_PASSWORD_BYTES = 72;
 
 const textEncoder = new TextEncoder();
@@ -43,7 +43,7 @@ export function validateEmailField(rawEmail) {
 
 export function validateFullNameField(rawFullName) {
   if (typeof rawFullName !== 'string') {
-    return 'Full name is required.';
+    return 'Please enter your full name.';
   }
 
   const sanitized = rawFullName.trim().replace(/\s+/g, ' ');
@@ -52,7 +52,32 @@ export function validateFullNameField(rawFullName) {
     sanitized.length > MAX_FULL_NAME_LENGTH ||
     hasControlChars(sanitized)
   ) {
-    return `Full name must be between ${MIN_FULL_NAME_LENGTH} and ${MAX_FULL_NAME_LENGTH} characters.`;
+    return 'Please enter your full name.';
+  }
+
+  return '';
+}
+
+export function validatePasswordField(
+  password,
+  { enforcePolicy = false } = {}
+) {
+  if (typeof password !== 'string' || password.length === 0) {
+    return 'Please create a password.';
+  }
+
+  if (textEncoder.encode(password).length > MAX_PASSWORD_BYTES) {
+    return `Password must not exceed ${MAX_PASSWORD_BYTES} UTF-8 bytes.`;
+  }
+
+  if (enforcePolicy) {
+    if (password.trim().length === 0) {
+      return 'Password cannot contain only whitespace.';
+    }
+
+    if (Array.from(password).length < MIN_PASSWORD_LENGTH) {
+      return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+    }
   }
 
   return '';
@@ -71,14 +96,9 @@ export function validateRegisterForm({ fullName, email, password }) {
     errors.email = emailError;
   }
 
-  if (typeof password !== 'string' || password.length === 0) {
-    errors.password = 'Password is required.';
-  } else if (
-    password.trim().length === 0 ||
-    password.length < MIN_PASSWORD_LENGTH ||
-    textEncoder.encode(password).length > MAX_PASSWORD_BYTES
-  ) {
-    errors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes.`;
+  const passwordError = validatePasswordField(password, { enforcePolicy: true });
+  if (passwordError) {
+    errors.password = passwordError;
   }
 
   return errors;
@@ -92,12 +112,9 @@ export function validateLoginForm({ email, password }) {
     errors.email = emailError;
   }
 
-  if (
-    typeof password !== 'string' ||
-    password.length === 0 ||
-    textEncoder.encode(password).length > MAX_PASSWORD_BYTES
-  ) {
-    errors.password = 'Password is required.';
+  const passwordError = validatePasswordField(password);
+  if (passwordError) {
+    errors.password = passwordError;
   }
 
   return errors;

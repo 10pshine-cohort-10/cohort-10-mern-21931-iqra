@@ -9,6 +9,11 @@ const app = require('../app');
 const pool = require('../config/database');
 const userModel = require('../models/user.model');
 const refreshTokenModel = require('../models/refreshToken.model');
+const authService = require('../services/auth.service');
+const {
+  validateRegisterInput,
+  validateLoginInput,
+} = require('../validators/auth.validator');
 const {
   AUTH_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
@@ -255,37 +260,59 @@ describe('Local User Authentication', function () {
 
     it('rejects invalid registration input with 400', async function () {
       const invalidCases = [
-        { fullName: 'A', email: makeTestEmail('short-name'), password: 'StrongPassword123!' },
-        { fullName: 'Valid Name', email: 'not-an-email', password: 'StrongPassword123!' },
-        { fullName: 'Valid Name', email: makeTestEmail('short-pw'), password: 'short' },
-        { fullName: 'Valid Name', email: makeTestEmail('space-pw'), password: '        ' },
         {
-          fullName: 'Valid Name',
-          email: makeTestEmail('long-pw'),
-          password: 'a'.repeat(73),
+          payload: { fullName: 'A', email: makeTestEmail('short-name'), password: 'StrongPassword123!' },
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@example..com',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: 'not-an-email', password: 'StrongPassword123!' },
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@.example.com',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: makeTestEmail('short-pw'), password: 'a'.repeat(14) },
+          expectedMessage: 'Password must be at least 15 characters',
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@example.com.',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: makeTestEmail('space-pw'), password: '        ' },
+          expectedMessage: 'Password cannot contain only whitespace',
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: makeTestEmail('long-pw'),
+            password: 'a'.repeat(73),
+          },
+          expectedMessage: 'Password must not exceed 72 UTF-8 bytes',
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@example..com',
+            password: 'StrongPassword123!',
+          },
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@.example.com',
+            password: 'StrongPassword123!',
+          },
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@example.com.',
+            password: 'StrongPassword123!',
+          },
         },
       ];
 
-      for (const payload of invalidCases) {
+      for (const { payload, expectedMessage } of invalidCases) {
         const res = await request(app).post('/api/auth/register').send(payload);
         expect(res.status).to.equal(400);
         expect(res.body.status).to.equal('error');
         expect(res.body.code).to.equal('VALIDATION_ERROR');
+        if (expectedMessage) {
+          expect(res.body.message).to.equal(expectedMessage);
+        }
       }
     });
 
@@ -992,6 +1019,175 @@ describe('Local User Authentication', function () {
 
       const postLogoutRefresh = await agent.post('/api/auth/refresh');
       expect(postLogoutRefresh.status).to.equal(401);
+    });
+  });
+
+  describe('Password Policy Validation (NIST SP 800-63B-4 & bcrypt limit)', function () {
+    it('rejects passwords under 15 characters and counts Unicode code points accurately', function () {
+      const shortAscii = 'a'.repeat(14);
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-ascii'),
+          password: shortAscii,
+        })
+      ).to.throw('Password must be at least 15 characters');
+
+      // 14 astral-plane characters have JS .length === 28 and 56 UTF-8 bytes, but only 14 characters.
+      const shortAstralUnicode = '\u{1F510}'.repeat(14);
+      expect(shortAstralUnicode.length).to.equal(28);
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-unicode'),
+          password: shortAstralUnicode,
+        })
+      ).to.throw('Password must be at least 15 characters');
+
+      // 15 two-byte characters (30 UTF-8 bytes) meet the 15-character minimum; 14 (28 bytes) do not.
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-2byte'),
+          password: 'é'.repeat(14),
+        })
+      ).to.throw('Password must be at least 15 characters');
+    });
+
+    it('accepts exact 15-character passwords without character-class composition rules', async function () {
+      const lowercaseOnly = 'a'.repeat(15);
+      const email = makeTestEmail('exact-15');
+      const validated = validateRegisterInput({
+        fullName: 'Policy User',
+        email,
+        password: lowercaseOnly,
+      });
+      expect(validated.password).to.equal(lowercaseOnly);
+
+      await authService.registerUser(validated);
+      const loginResult = await authService.loginUser({
+        email,
+        password: lowercaseOnly,
+      });
+      expect(loginResult.user.email).to.equal(email);
+    });
+
+    it('accepts exact 72 UTF-8 byte passwords and rejects payloads exceeding 72 UTF-8 bytes', async function () {
+      const exact72Ascii = 'b'.repeat(72);
+      const exact72Unicode2Byte = 'é'.repeat(36);
+      const exact72Unicode4Byte = '\u{1F510}'.repeat(18);
+
+      expect(Buffer.byteLength(exact72Ascii, 'utf8')).to.equal(72);
+      expect(Buffer.byteLength(exact72Unicode2Byte, 'utf8')).to.equal(72);
+      expect(Buffer.byteLength(exact72Unicode4Byte, 'utf8')).to.equal(72);
+
+      const unicodeEmail = makeTestEmail('exact-72-utf8');
+      const validatedUnicode = validateRegisterInput({
+        fullName: 'Unicode Boundary User',
+        email: unicodeEmail,
+        password: exact72Unicode2Byte,
+      });
+      expect(validatedUnicode.password).to.equal(exact72Unicode2Byte);
+      await authService.registerUser(validatedUnicode);
+
+      const loginUnicode = await authService.loginUser(
+        validateLoginInput({
+          email: unicodeEmail,
+          password: exact72Unicode2Byte,
+        })
+      );
+      expect(loginUnicode.user.email).to.equal(unicodeEmail);
+
+      expect(
+        validateRegisterInput({
+          fullName: 'Ascii Boundary User',
+          email: makeTestEmail('exact-72-ascii'),
+          password: exact72Ascii,
+        }).password
+      ).to.equal(exact72Ascii);
+
+      expect(
+        validateRegisterInput({
+          fullName: 'Emoji Boundary User',
+          email: makeTestEmail('exact-72-emoji'),
+          password: exact72Unicode4Byte,
+        }).password
+      ).to.equal(exact72Unicode4Byte);
+
+      for (const oversized of ['a'.repeat(73), 'é'.repeat(37), '\u{1F510}'.repeat(19)]) {
+        expect(() =>
+          validateRegisterInput({
+            fullName: 'Oversized User',
+            email: makeTestEmail('oversized-reg'),
+            password: oversized,
+          })
+        ).to.throw('Password must not exceed 72 UTF-8 bytes');
+
+        expect(() =>
+          validateLoginInput({
+            email: makeTestEmail('oversized-login'),
+            password: oversized,
+          })
+        ).to.throw('Password must not exceed 72 UTF-8 bytes');
+      }
+    });
+
+    it('preserves leading, trailing, and internal spaces plus special characters without trimming', async function () {
+      const passphrase = '  correct horse !@# 2026  ';
+      const email = makeTestEmail('spaces-special');
+      const validated = validateRegisterInput({
+        fullName: 'Passphrase User',
+        email,
+        password: passphrase,
+      });
+      expect(validated.password).to.equal(passphrase);
+
+      await authService.registerUser(validated);
+
+      let trimmedError;
+      try {
+        await authService.loginUser({
+          email,
+          password: passphrase.trim(),
+        });
+      } catch (error) {
+        trimmedError = error;
+      }
+      expect(trimmedError?.code).to.equal('INVALID_CREDENTIALS');
+
+      const exactLogin = await authService.loginUser({
+        email,
+        password: passphrase,
+      });
+      expect(exactLogin.user.email).to.equal(email);
+    });
+
+    it('uses separate login errors for missing vs oversized passwords and allows shorter existing login passwords', function () {
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('missing-pw'),
+          password: '',
+        })
+      ).to.throw('Password is required');
+
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('omitted-pw'),
+        })
+      ).to.throw('Password is required');
+
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('oversized-login-msg'),
+          password: 'x'.repeat(73),
+        })
+      ).to.throw('Password must not exceed 72 UTF-8 bytes');
+
+      const legacyLogin = validateLoginInput({
+        email: makeTestEmail('legacy-short-login'),
+        password: 'legacy88',
+      });
+      expect(legacyLogin.password).to.equal('legacy88');
     });
   });
 });
