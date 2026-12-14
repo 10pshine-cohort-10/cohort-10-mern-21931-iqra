@@ -6,7 +6,7 @@ import { AuthLayout } from '../components/AuthLayout';
 import { FormField } from '../components/FormField';
 
 export function LoginPage({ onNavigate, initialNotice = '' }) {
-  const { login } = useAuth();
+  const { login, sessionNotice, clearSessionNotice } = useAuth();
   const [formValues, setFormValues] = useState({
     email: '',
     password: '',
@@ -26,6 +26,9 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
     });
     if (apiError) {
       setApiError('');
+    }
+    if (sessionNotice) {
+      clearSessionNotice();
     }
   }
 
@@ -49,7 +52,7 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
         email: formValues.email.trim().toLowerCase(),
         password: formValues.password,
       });
-      onNavigate('/');
+      onNavigate('/dashboard');
     } catch (error) {
       setApiError(
         getApiErrorMessage(
@@ -73,8 +76,13 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
       return;
     }
     event.preventDefault();
+    if (sessionNotice) {
+      clearSessionNotice();
+    }
     onNavigate(path);
   }
+
+  const errorBanner = apiError || sessionNotice;
 
   return (
     <AuthLayout
@@ -100,9 +108,9 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
         </div>
       )}
 
-      {apiError && (
+      {errorBanner && (
         <div className="alert alert-error" role="alert">
-          {apiError}
+          {errorBanner}
         </div>
       )}
 

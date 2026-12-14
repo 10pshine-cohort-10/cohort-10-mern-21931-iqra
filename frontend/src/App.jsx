@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { GuestRoute } from './components/GuestRoute';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { DashboardPage } from './pages/DashboardPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import './App.css';
 
-const VALID_PATHS = new Set(['/', '/login', '/register']);
+const VALID_PATHS = new Set(['/', '/login', '/register', '/dashboard']);
 
 function normalizePath(pathname) {
   if (!pathname || pathname === '/') {
@@ -40,8 +43,11 @@ function App() {
   const navigate = useCallback((targetPath, options = {}) => {
     const nextPath = normalizePath(targetPath);
     const nextNotice = typeof options.notice === 'string' ? options.notice : '';
+    const replace = Boolean(options.replace);
 
-    if (window.location.pathname !== nextPath || nextNotice) {
+    if (replace) {
+      window.history.replaceState({ notice: nextNotice }, '', nextPath);
+    } else if (window.location.pathname !== nextPath || nextNotice) {
       window.history.pushState({ notice: nextNotice }, '', nextPath);
     }
 
@@ -50,11 +56,27 @@ function App() {
   }, []);
 
   if (route.path === '/login') {
-    return <LoginPage onNavigate={navigate} initialNotice={route.notice} />;
+    return (
+      <GuestRoute onNavigate={navigate}>
+        <LoginPage onNavigate={navigate} initialNotice={route.notice} />
+      </GuestRoute>
+    );
   }
 
   if (route.path === '/register') {
-    return <RegisterPage onNavigate={navigate} />;
+    return (
+      <GuestRoute onNavigate={navigate}>
+        <RegisterPage onNavigate={navigate} />
+      </GuestRoute>
+    );
+  }
+
+  if (route.path === '/dashboard') {
+    return (
+      <ProtectedRoute onNavigate={navigate}>
+        <DashboardPage onNavigate={navigate} />
+      </ProtectedRoute>
+    );
   }
 
   return <HomePage onNavigate={navigate} />;
