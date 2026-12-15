@@ -58,18 +58,21 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
-    const operation = authOperation.current.begin();
+    let operation;
     setSessionNotice('');
     setIsLoading(false);
     try {
-      await runLogoutOperation(
-        () => logoutAfterPendingRefresh(logoutUser),
-        () => authOperation.current.isCurrent(operation),
-        () => {
-          userRef.current = null;
-          setUser(null);
-        }
-      );
+      await loginQueue.current(async () => {
+        operation = authOperation.current.begin();
+        await runLogoutOperation(
+          () => logoutAfterPendingRefresh(logoutUser),
+          () => authOperation.current.isCurrent(operation),
+          () => {
+            userRef.current = null;
+            setUser(null);
+          }
+        );
+      });
     } catch (error) {
       if (authOperation.current.isCurrent(operation)) {
         setSessionNotice(

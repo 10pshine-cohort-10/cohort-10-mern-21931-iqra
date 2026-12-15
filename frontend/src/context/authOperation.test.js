@@ -53,6 +53,61 @@ test('login requests invoked while one is pending cannot complete out of order',
   assert.equal(results[1].user.id, 'second-user');
 });
 
+test('a pending login finishes before logout starts and logout runs last', async () => {
+  const runAuthMutation = createSerialOperationQueue();
+  const operations = createAuthOperationTracker();
+  const events = [];
+  let logoutOperation;
+  let cleared = false;
+  let releaseLogin;
+  const loginGate = new Promise((resolve) => {
+    releaseLogin = resolve;
+  });
+  const login = runAuthMutation(async () => {
+    operations.begin();
+    events.push('login-start');
+    await loginGate;
+    events.push('login-finish');
+  });
+  const queuedLogin = runAuthMutation(async () => {
+    operations.begin();
+    events.push('queued-login-start');
+    events.push('queued-login-finish');
+  });
+  const logout = runAuthMutation(async () => {
+    logoutOperation = operations.begin();
+    await runLogoutOperation(
+      async () => {
+        events.push('logout-start');
+        events.push('logout-finish');
+      },
+      () => operations.isCurrent(logoutOperation),
+      () => {
+        cleared = true;
+        events.push('logout-clears-session');
+      }
+    );
+  });
+
+  await Promise.resolve();
+  assert.deepEqual(events, ['login-start']);
+
+  releaseLogin();
+  await Promise.all([login, queuedLogin, logout]);
+
+  assert.deepEqual(events, [
+    'login-start',
+    'login-finish',
+    'queued-login-start',
+    'queued-login-finish',
+    'logout-start',
+    'logout-finish',
+    'logout-clears-session',
+  ]);
+  assert.equal(operations.isCurrent(logoutOperation), true);
+  assert.equal(cleared, true);
+});
+
 test('logout failure leaves the current session intact and propagates the error', async () => {
   const error = new Error('network failure');
   let cleared = false;
