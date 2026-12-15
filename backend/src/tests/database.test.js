@@ -13,4 +13,8 @@ describe('MySQL Database Connection', function () {
       throw new Error('Database connection test failed');
     }
   });
+
+  it('has the refresh-token table required by authentication', async function () {
+    await pool.query('SELECT 1 FROM refresh_tokens LIMIT 0');
+  });
 });

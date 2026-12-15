@@ -187,6 +187,46 @@ test('logout waits for refresh and prevents its response from restoring auth', a
   }
 });
 
+test('logout waits for a refresh in another tab before clearing cookies', async () => {
+  const events = [];
+  let releaseRefresh;
+  let markRefreshStarted;
+  const refreshStarted = new Promise((resolve) => {
+    markRefreshStarted = resolve;
+  });
+  const refreshGate = new Promise((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const restoreLockManager = installTestLockManager(createLockManager());
+
+  try {
+    const refresh = runWithAuthRefreshLock(async () => {
+      events.push('refresh-start');
+      markRefreshStarted();
+      await refreshGate;
+      events.push('refresh-response-set-cookies');
+    });
+    await refreshStarted;
+
+    const logout = logoutAfterPendingRefresh(async () => {
+      events.push('logout-response-clears-cookies');
+    });
+    await Promise.resolve();
+    assert.deepEqual(events, ['refresh-start']);
+
+    releaseRefresh();
+    await Promise.all([refresh, logout]);
+
+    assert.deepEqual(events, [
+      'refresh-start',
+      'refresh-response-set-cookies',
+      'logout-response-clears-cookies',
+    ]);
+  } finally {
+    restoreLockManager();
+  }
+});
+
 test('a refresh started before successful login cannot replace the new session', async () => {
   const events = [];
   let releaseRefresh;

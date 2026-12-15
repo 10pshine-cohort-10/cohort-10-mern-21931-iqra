@@ -172,7 +172,10 @@ function logoutAfterPendingRefresh(logoutRequest) {
     if (refreshPromise) {
       await refreshPromise.catch(() => {});
     }
-    return logoutRequest();
+    if (typeof globalThis.navigator?.locks?.request !== 'function') {
+      return logoutRequest();
+    }
+    return runWithAuthRefreshLock(logoutRequest);
   })().finally(() => {
     logoutPromise = null;
   });

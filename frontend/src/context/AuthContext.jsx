@@ -6,7 +6,12 @@ import apiClient, {
   logoutAfterPendingRefresh,
 } from '../api/apiClient';
 import { getApiErrorMessage, loginUser, logoutUser } from '../api/authApi';
-import { createAuthOperationTracker } from './authOperation';
+import {
+  clearSessionOnUnauthenticatedError,
+  createAuthOperationTracker,
+  createSerialOperationQueue,
+  runLogoutOperation,
+} from './authOperation';
 import { AuthContext } from './auth-context';
 
 export function AuthProvider({ children }) {
@@ -14,7 +19,11 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [sessionNotice, setSessionNotice] = useState('');
   const userRef = useRef(null);
+  const loginQueue = useRef(null);
   const authOperation = useRef(null);
+  if (loginQueue.current === null) {
+    loginQueue.current = createSerialOperationQueue();
+  }
   if (authOperation.current === null) {
     authOperation.current = createAuthOperationTracker();
   }
@@ -23,39 +32,50 @@ export function AuthProvider({ children }) {
     setSessionNotice('');
   }, []);
 
-  const login = useCallback(async (credentials) => {
-    const operation = authOperation.current.begin();
-    try {
-      const data = await loginUser(credentials);
-      if (authOperation.current.isCurrent(operation)) {
-        advanceAuthSessionVersion();
-        const nextUser = data?.user ?? null;
-        userRef.current = nextUser;
-        setSessionNotice('');
-        setUser(nextUser);
-        setIsLoading(false);
-      }
-      return data;
-    } catch (error) {
-      if (authOperation.current.isCurrent(operation)) {
-        setIsLoading(false);
-      }
-      throw error;
-    }
-  }, []);
+  const login = useCallback(
+    (credentials) =>
+      loginQueue.current(async () => {
+        const operation = authOperation.current.begin();
+        try {
+          const data = await loginUser(credentials);
+          if (authOperation.current.isCurrent(operation)) {
+            advanceAuthSessionVersion();
+            const nextUser = data?.user ?? null;
+            userRef.current = nextUser;
+            setSessionNotice('');
+            setUser(nextUser);
+            setIsLoading(false);
+          }
+          return data;
+        } catch (error) {
+          if (authOperation.current.isCurrent(operation)) {
+            setIsLoading(false);
+          }
+          throw error;
+        }
+      }),
+    []
+  );
 
   const logout = useCallback(async () => {
-    authOperation.current.begin();
-    userRef.current = null;
+    const operation = authOperation.current.begin();
     setSessionNotice('');
-    setUser(null);
     setIsLoading(false);
     try {
-      await logoutAfterPendingRefresh(logoutUser);
-    } catch (error) {
-      setSessionNotice(
-        `Unable to complete sign out. Your session may still be active. ${getApiErrorMessage(error, 'Please try again.')}`
+      await runLogoutOperation(
+        () => logoutAfterPendingRefresh(logoutUser),
+        () => authOperation.current.isCurrent(operation),
+        () => {
+          userRef.current = null;
+          setUser(null);
+        }
       );
+    } catch (error) {
+      if (authOperation.current.isCurrent(operation)) {
+        setSessionNotice(
+          `Unable to complete sign out. Your session may still be active. ${getApiErrorMessage(error, 'Please try again.')}`
+        );
+      }
       throw error;
     }
   }, []);
@@ -106,8 +126,10 @@ export function AuthProvider({ children }) {
           !controller.signal.aborted &&
           authOperation.current.isCurrent(operation)
         ) {
-          userRef.current = null;
-          setUser(null);
+          clearSessionOnUnauthenticatedError(error, () => {
+            userRef.current = null;
+            setUser(null);
+          });
         }
       } finally {
         if (

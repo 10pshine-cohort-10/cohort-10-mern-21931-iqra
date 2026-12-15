@@ -1,5 +1,10 @@
 const rateLimit = require('express-rate-limit');
 
+/**
+ * @param {string} name
+ * @param {number} defaultValue
+ * @returns {number}
+ */
 function readPositiveIntegerSetting(name, defaultValue) {
   const configured = process.env[name];
   if (configured === undefined) {

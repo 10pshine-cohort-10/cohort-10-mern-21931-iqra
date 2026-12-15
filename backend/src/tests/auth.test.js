@@ -1196,6 +1196,7 @@ describe('Local User Authentication', function () {
 
       await authService.registerUser(validated);
 
+      /** @type {unknown} */
       let trimmedError;
       try {
         await authService.loginUser({
@@ -1205,7 +1206,14 @@ describe('Local User Authentication', function () {
       } catch (error) {
         trimmedError = error;
       }
-      expect(trimmedError?.code).to.equal('INVALID_CREDENTIALS');
+      if (
+        !trimmedError ||
+        typeof trimmedError !== 'object' ||
+        !('code' in trimmedError)
+      ) {
+        throw new Error('Expected login to reject with INVALID_CREDENTIALS');
+      }
+      expect(trimmedError.code).to.equal('INVALID_CREDENTIALS');
 
       const exactLogin = await authService.loginUser({
         email,

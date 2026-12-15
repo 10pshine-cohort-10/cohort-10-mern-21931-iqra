@@ -52,7 +52,6 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
         email: formValues.email.trim().toLowerCase(),
         password: formValues.password,
       });
-      onNavigate('/dashboard');
     } catch (error) {
       setApiError(
         getApiErrorMessage(
