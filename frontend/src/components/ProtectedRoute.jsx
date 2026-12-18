@@ -3,16 +3,26 @@ import { useAuth } from '../context/auth-context';
 import { SessionCheckScreen } from './SessionCheckScreen';
 
 export function ProtectedRoute({ onNavigate, children }) {
-  const { user, isLoading } = useAuth();
+  const {
+    user,
+    isLoading,
+    sessionCheckError,
+    retrySessionCheck,
+  } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (!isLoading && !sessionCheckError && !user) {
       onNavigate('/login', { replace: true });
     }
-  }, [isLoading, user, onNavigate]);
+  }, [isLoading, sessionCheckError, user, onNavigate]);
 
-  if (isLoading) {
-    return <SessionCheckScreen />;
+  if (isLoading || sessionCheckError) {
+    return (
+      <SessionCheckScreen
+        hasError={sessionCheckError}
+        onRetry={retrySessionCheck}
+      />
+    );
   }
 
   if (!user) {

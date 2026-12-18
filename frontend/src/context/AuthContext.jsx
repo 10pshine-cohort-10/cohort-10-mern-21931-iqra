@@ -4,6 +4,7 @@ import apiClient, {
   advanceAuthSessionVersion,
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
+  runWithAuthRefreshLock,
 } from '../api/apiClient';
 import { getApiErrorMessage, loginUser, logoutUser } from '../api/authApi';
 import {
@@ -18,6 +19,8 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionNotice, setSessionNotice] = useState('');
+  const [sessionCheckError, setSessionCheckError] = useState(false);
+  const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0);
   const userRef = useRef(null);
   const loginQueue = useRef(null);
   const authOperation = useRef(null);
@@ -37,7 +40,9 @@ export function AuthProvider({ children }) {
       loginQueue.current(async () => {
         const operation = authOperation.current.begin();
         try {
-          const data = await loginUser(credentials);
+          const data = await runWithAuthRefreshLock(() =>
+            loginUser(credentials)
+          );
           if (authOperation.current.isCurrent(operation)) {
             advanceAuthSessionVersion();
             const nextUser = data?.user ?? null;
@@ -106,6 +111,12 @@ export function AuthProvider({ children }) {
     });
   }, [handleSessionRefreshed, handleSessionExpired]);
 
+  const retrySessionCheck = useCallback(() => {
+    setSessionCheckError(false);
+    setIsLoading(true);
+    setSessionCheckAttempt((attempt) => attempt + 1);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
 
@@ -129,10 +140,14 @@ export function AuthProvider({ children }) {
           !controller.signal.aborted &&
           authOperation.current.isCurrent(operation)
         ) {
-          clearSessionOnUnauthenticatedError(error, () => {
-            userRef.current = null;
-            setUser(null);
-          });
+          if (error?.response?.status === 401) {
+            clearSessionOnUnauthenticatedError(error, () => {
+              userRef.current = null;
+              setUser(null);
+            });
+          } else {
+            setSessionCheckError(true);
+          }
         }
       } finally {
         if (
@@ -149,13 +164,15 @@ export function AuthProvider({ children }) {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [sessionCheckAttempt]);
 
   const value = useMemo(
     () => ({
       user,
       isLoading,
       sessionNotice,
+      sessionCheckError,
+      retrySessionCheck,
       clearSessionNotice,
       login,
       logout,
@@ -164,6 +181,8 @@ export function AuthProvider({ children }) {
       user,
       isLoading,
       sessionNotice,
+      sessionCheckError,
+      retrySessionCheck,
       clearSessionNotice,
       login,
       logout,

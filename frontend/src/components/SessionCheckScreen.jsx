@@ -1,6 +1,6 @@
 import { FolioLogo } from './FolioLogo';
 
-export function SessionCheckScreen() {
+export function SessionCheckScreen({ hasError = false, onRetry }) {
   return (
     <div className="home-shell">
       <header className="topbar">
@@ -10,12 +10,23 @@ export function SessionCheckScreen() {
       </header>
 
       <main className="home-main">
-        <section className="workspace-card" aria-busy="true">
-          <p className="auth-eyebrow">Restoring session</p>
-          <h1 className="workspace-title">Checking your account...</h1>
-          <p className="workspace-copy">
-            Verifying your active session with the server.
+        <section className="workspace-card" aria-busy={!hasError}>
+          <p className="auth-eyebrow">
+            {hasError ? 'Connection problem' : 'Restoring session'}
           </p>
+          <h1 className="workspace-title">
+            {hasError ? 'Unable to check your account' : 'Checking your account...'}
+          </h1>
+          <p className="workspace-copy">
+            {hasError
+              ? 'We could not reach the server. Check your connection and try again.'
+              : 'Verifying your active session with the server.'}
+          </p>
+          {hasError && (
+            <button type="button" onClick={onRetry}>
+              Try again
+            </button>
+          )}
         </section>
       </main>
     </div>
