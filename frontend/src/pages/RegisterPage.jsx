@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/newsreader';
 import { getApiErrorMessage, registerUser } from '../api/authApi';
 import { scorePassword, validateRegisterForm } from '../utils/authValidation';
 import bgImage from '../assets/register/bg.jpg';
 import flowerImage from '../assets/register/flower.png';
-import logoImage from '../assets/register/logo.png';
 import { RegisterField } from '../components/register/RegisterField';
+import { FolioLogo } from '../components/FolioLogo';
 import {
   FallingLeaves,
   HeartRibbon,
@@ -20,53 +20,8 @@ import {
   MailIcon,
   UserIcon,
 } from '../components/register/RegisterIcons';
+import { usePointerGlow } from '../hooks/usePointerGlow';
 import './RegisterPage.css';
-
-function usePointerGlow(artRef, cardRef) {
-  useEffect(() => {
-    const art = artRef.current;
-    const card = cardRef.current;
-    if (!art || !card || !window.matchMedia('(hover: hover)').matches) {
-      return undefined;
-    }
-
-    let frame = 0;
-    let lastEvent;
-
-    const onMove = (event) => {
-      lastEvent = event;
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const artRect = art.getBoundingClientRect();
-        art.style.setProperty(
-          '--gx',
-          `${((lastEvent.clientX - artRect.left) / artRect.width) * 100}%`
-        );
-        art.style.setProperty(
-          '--gy',
-          `${((lastEvent.clientY - artRect.top) / artRect.height) * 100}%`
-        );
-        const cardRect = card.getBoundingClientRect();
-        card.style.setProperty('--mx', `${lastEvent.clientX - cardRect.left}px`);
-        card.style.setProperty('--my', `${lastEvent.clientY - cardRect.top}px`);
-      });
-    };
-
-    const onLeave = () => {
-      card.style.removeProperty('--mx');
-      card.style.removeProperty('--my');
-    };
-
-    document.addEventListener('pointermove', onMove);
-    document.documentElement.addEventListener('pointerleave', onLeave);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('pointermove', onMove);
-      document.documentElement.removeEventListener('pointerleave', onLeave);
-    };
-  }, [artRef, cardRef]);
-}
 
 export function RegisterPage({ onNavigate }) {
   const bannerRef = useRef(null);
@@ -197,8 +152,7 @@ export function RegisterPage({ onNavigate }) {
             <FallingLeaves />
 
             <div className="register-brand-bar">
-              <img className="register-logo" src={logoImage} alt="" />
-              <span className="register-brand-name">Leaflet</span>
+              <FolioLogo className="register-brand-image" />
             </div>
           </div>
 

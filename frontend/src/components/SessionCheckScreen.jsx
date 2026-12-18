@@ -1,10 +1,11 @@
+import { FolioLogo } from './FolioLogo';
+
 export function SessionCheckScreen() {
   return (
     <div className="home-shell">
       <header className="topbar">
         <div className="brand-mark">
-          <span className="brand-dot" aria-hidden="true" />
-          <span className="brand-name">Folio Notes</span>
+          <FolioLogo className="brand-logo" />
         </div>
       </header>
 
