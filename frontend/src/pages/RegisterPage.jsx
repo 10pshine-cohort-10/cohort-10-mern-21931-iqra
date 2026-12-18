@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/newsreader';
 import { getApiErrorMessage, registerUser } from '../api/authApi';
@@ -27,7 +27,15 @@ export function RegisterPage({ onNavigate }) {
   const bannerRef = useRef(null);
   const panelRef = useRef(null);
   const formRef = useRef(null);
+  const isMounted = useRef(false);
   usePointerGlow(bannerRef, panelRef);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
 
   const [formValues, setFormValues] = useState({
     fullName: '',
@@ -87,18 +95,24 @@ export function RegisterPage({ onNavigate }) {
         email: formValues.email.trim().toLowerCase(),
         password: formValues.password,
       });
-      onNavigate('/login', {
-        notice: 'Account created successfully. Please sign in.',
-      });
+      if (isMounted.current) {
+        onNavigate('/login', {
+          notice: 'Account created successfully. Please sign in.',
+        });
+      }
     } catch (error) {
-      setApiError(
-        getApiErrorMessage(
-          error,
-          'Unable to create your account right now. Please try again.'
-        )
-      );
+      if (isMounted.current) {
+        setApiError(
+          getApiErrorMessage(
+            error,
+            'Unable to create your account right now. Please try again.'
+          )
+        );
+      }
     } finally {
-      setIsSubmitting(false);
+      if (isMounted.current) {
+        setIsSubmitting(false);
+      }
     }
   }
 
