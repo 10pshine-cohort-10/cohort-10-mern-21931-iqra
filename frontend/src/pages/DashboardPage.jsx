@@ -4,7 +4,7 @@ import { useAuth } from '../context/auth-context';
 import { FolioLogo } from '../components/FolioLogo';
 
 export function DashboardPage({ onNavigate }) {
-  const { user, logout } = useAuth();
+  const { user, logout, sessionNotice } = useAuth();
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -76,9 +76,9 @@ export function DashboardPage({ onNavigate }) {
       </header>
 
       <main className="home-main">
-        {logoutError && (
+        {(logoutError || sessionNotice) && (
           <div className="alert alert-error" role="alert">
-            {logoutError}
+            {logoutError || sessionNotice}
           </div>
         )}
 
