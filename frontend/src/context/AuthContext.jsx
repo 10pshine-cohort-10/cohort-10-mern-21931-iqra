@@ -47,6 +47,9 @@ export function AuthProvider({ children }) {
             advanceAuthSessionVersion();
             const nextUser = data?.user ?? null;
             userRef.current = nextUser;
+            if (nextUser) {
+              setSessionCheckError(false);
+            }
             setSessionNotice('');
             setUser(nextUser);
             setIsLoading(false);
@@ -91,6 +94,7 @@ export function AuthProvider({ children }) {
   const handleSessionRefreshed = useCallback((refreshedUser) => {
     if (refreshedUser) {
       userRef.current = refreshedUser;
+      setSessionCheckError(false);
       setSessionNotice('');
       setUser(refreshedUser);
     }
