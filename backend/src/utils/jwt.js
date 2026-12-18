@@ -1,12 +1,18 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const AppError = require('./appError');
 
 const AUTH_COOKIE_NAME = 'token';
-const DEFAULT_JWT_EXPIRES_IN = '1d';
+const REFRESH_COOKIE_NAME = 'refreshToken';
+const REFRESH_COOKIE_PATH = '/api/auth';
+const DEFAULT_JWT_EXPIRES_IN = '15m';
+const DEFAULT_REFRESH_TOKEN_EXPIRES_IN = '7d';
 const MIN_JWT_SECRET_LENGTH = 32;
 const MAX_BIGINT_UNSIGNED = 18446744073709551615n;
 const MAX_JS_DATE_MS = 8640000000000000;
+const MAX_MYSQL_DATETIME_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 499);
 const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
+const REFRESH_TOKEN_BYTES = 32;
 
 /**
  * @typedef {Object} AuthTokenPayload
@@ -49,6 +55,18 @@ function getJwtExpiresIn() {
 }
 
 /**
+ * Returns the configured refresh token expiration string.
+ * @returns {string}
+ */
+function getRefreshTokenExpiresIn() {
+  const configured = process.env.REFRESH_TOKEN_EXPIRES_IN;
+  if (typeof configured === 'string' && configured.trim().length > 0) {
+    return configured.trim();
+  }
+  return DEFAULT_REFRESH_TOKEN_EXPIRES_IN;
+}
+
+/**
  * Validates computed expiration seconds and cookie maxAge against safe integer and JS Date bounds.
  * @param {number} expiresInSeconds
  * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
@@ -80,13 +98,11 @@ function buildValidatedExpiration(expiresInSeconds) {
 }
 
 /**
- * Parses and validates JWT_EXPIRES_IN into aligned second and millisecond values.
- * Supports positive integer seconds (e.g. "900") or timespans with s/m/h/d/w units.
+ * Parses and validates a duration string into aligned second and millisecond values.
+ * @param {string} raw
  * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
  */
-function getJwtExpiration() {
-  const raw = getJwtExpiresIn();
-
+function parseValidatedDuration(raw) {
   if (POSITIVE_INT_PATTERN.test(raw)) {
     return buildValidatedExpiration(Number(raw));
   }
@@ -114,12 +130,71 @@ function getJwtExpiration() {
 }
 
 /**
+ * Parses and validates JWT_EXPIRES_IN into aligned second and millisecond values.
+ * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
+ */
+function getJwtExpiration() {
+  return parseValidatedDuration(getJwtExpiresIn());
+}
+
+/**
+ * Parses and validates REFRESH_TOKEN_EXPIRES_IN into aligned second and millisecond values.
+ * @returns {{ expiresInSeconds: number, maxAgeMs: number }}
+ */
+function getRefreshTokenExpiration() {
+  const expiration = parseValidatedDuration(getRefreshTokenExpiresIn());
+  if (Date.now() + expiration.maxAgeMs > MAX_MYSQL_DATETIME_MS) {
+    throw new AppError(
+      'Server authentication configuration is invalid',
+      500,
+      'CONFIG_ERROR'
+    );
+  }
+  return expiration;
+}
+
+/**
+ * Returns the JS Date timestamp when a newly issued refresh token expires.
+ * @returns {Date}
+ */
+function getRefreshTokenExpiresAt() {
+  const { maxAgeMs } = getRefreshTokenExpiration();
+  return new Date(Date.now() + maxAgeMs);
+}
+
+/**
  * Validates required authentication environment configuration at startup.
  * @returns {void}
  */
 function validateAuthConfig() {
   getJwtSecret();
   getJwtExpiration();
+  getRefreshTokenExpiration();
+}
+
+/**
+ * Generates a cryptographically secure random refresh token.
+ * @returns {string}
+ */
+function generateRefreshToken() {
+  return crypto.randomBytes(REFRESH_TOKEN_BYTES).toString('hex');
+}
+
+/**
+ * Generates a UUID v4 identifier for a refresh-token rotation family.
+ * @returns {string}
+ */
+function generateTokenFamilyId() {
+  return crypto.randomUUID();
+}
+
+/**
+ * Computes the SHA-256 hex digest of a raw refresh token for database storage/lookup.
+ * @param {string} rawToken
+ * @returns {string}
+ */
+function hashRefreshToken(rawToken) {
+  return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
 }
 
 /**
@@ -184,7 +259,7 @@ function verifyAuthToken(token) {
 }
 
 /**
- * Returns base cookie attributes shared when setting or clearing the auth cookie.
+ * Returns base cookie attributes shared when setting or clearing the access-token cookie.
  * @returns {import('express').CookieOptions}
  */
 function getClearCookieOptions() {
@@ -207,7 +282,7 @@ function getClearCookieOptions() {
 }
 
 /**
- * Returns cookie attributes used when issuing an authenticated session cookie.
+ * Returns cookie attributes used when issuing an access-token cookie.
  * @returns {import('express').CookieOptions}
  */
 function getAuthCookieOptions() {
@@ -218,15 +293,47 @@ function getAuthCookieOptions() {
   };
 }
 
+/**
+ * Returns base cookie attributes shared when setting or clearing the refresh-token cookie.
+ * @returns {import('express').CookieOptions}
+ */
+function getClearRefreshCookieOptions() {
+  return {
+    ...getClearCookieOptions(),
+    path: REFRESH_COOKIE_PATH,
+  };
+}
+
+/**
+ * Returns cookie attributes used when issuing a refresh-token cookie.
+ * @returns {import('express').CookieOptions}
+ */
+function getRefreshCookieOptions() {
+  const { maxAgeMs } = getRefreshTokenExpiration();
+  return {
+    ...getClearRefreshCookieOptions(),
+    maxAge: maxAgeMs,
+  };
+}
+
 module.exports = {
   AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
   MIN_JWT_SECRET_LENGTH,
   getJwtSecret,
   getJwtExpiresIn,
   getJwtExpiration,
+  getRefreshTokenExpiresIn,
+  getRefreshTokenExpiration,
+  getRefreshTokenExpiresAt,
   validateAuthConfig,
+  generateRefreshToken,
+  generateTokenFamilyId,
+  hashRefreshToken,
   signAuthToken,
   verifyAuthToken,
   getAuthCookieOptions,
   getClearCookieOptions,
+  getRefreshCookieOptions,
+  getClearRefreshCookieOptions,
 };
