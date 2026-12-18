@@ -18,6 +18,7 @@ export function RegisterField({
   hint,
   children,
   disabled = false,
+  required = false,
 }) {
   const [revealed, setRevealed] = useState(false);
   const isPassword = type === 'password';
@@ -50,6 +51,7 @@ export function RegisterField({
           inputMode={inputMode}
           spellCheck={spellCheck}
           disabled={disabled}
+          required={required}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={describedBy}
           className="register-field-input"

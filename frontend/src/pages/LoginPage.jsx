@@ -169,6 +169,7 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
                   id="login-email"
                   name="email"
                   label="Email address"
+                  required
                   icon={<MailIcon />}
                   type="email"
                   value={formValues.email}
@@ -186,6 +187,7 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
                   id="login-password"
                   name="password"
                   label="Password"
+                  required
                   icon={<LockIcon />}
                   type="password"
                   value={formValues.password}

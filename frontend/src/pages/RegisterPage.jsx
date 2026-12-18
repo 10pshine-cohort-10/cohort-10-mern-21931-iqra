@@ -178,6 +178,7 @@ export function RegisterPage({ onNavigate }) {
                   id="register-full-name"
                   name="fullName"
                   label="Full name"
+                  required
                   icon={<UserIcon />}
                   type="text"
                   value={formValues.fullName}
@@ -193,6 +194,7 @@ export function RegisterPage({ onNavigate }) {
                   id="register-email"
                   name="email"
                   label="Email address"
+                  required
                   icon={<MailIcon />}
                   type="email"
                   value={formValues.email}
@@ -210,6 +212,7 @@ export function RegisterPage({ onNavigate }) {
                   id="register-password"
                   name="password"
                   label="Password"
+                  required
                   icon={<LockIcon />}
                   type="password"
                   value={formValues.password}
@@ -226,6 +229,7 @@ export function RegisterPage({ onNavigate }) {
                   id="register-confirm-password"
                   name="confirmPassword"
                   label="Confirm password"
+                  required
                   icon={<LockIcon />}
                   type="password"
                   value={formValues.confirmPassword}
