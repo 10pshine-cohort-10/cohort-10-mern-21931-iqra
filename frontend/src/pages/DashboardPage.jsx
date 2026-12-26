@@ -27,6 +27,7 @@ import { DashboardSearch } from '../components/dashboard/DashboardSearch';
 import { DashboardModals } from '../components/dashboard/DashboardModals';
 import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
+import { removeDeletedNote } from '../components/dashboard/noteDeletion';
 import './DashboardPage.css';
 
 export function DashboardPage({ onNavigate }) {
@@ -160,10 +161,32 @@ export function DashboardPage({ onNavigate }) {
       };
     }
 
-    getNotes()
-      .then((data) => {
+    async function loadAllNotes() {
+      const pageSize = 100;
+      const collected = [];
+      let offset = 0;
+
+      while (true) {
+        const data = await getNotes({ limit: pageSize, offset });
+        const batch = Array.isArray(data?.notes) ? data.notes : [];
+        collected.push(...batch);
+        const total = Number(data?.pagination?.total);
+        if (
+          batch.length < pageSize ||
+          (Number.isFinite(total) && collected.length >= total)
+        ) {
+          break;
+        }
+        offset += batch.length;
+      }
+
+      return collected;
+    }
+
+    loadAllNotes()
+      .then((allNotes) => {
         if (isCurrent && requestVersion === notesRequestVersion.current) {
-          setNotes(Array.isArray(data?.notes) ? data.notes : []);
+          setNotes(allNotes);
           setNotesRequestState({ ownerId: userId, isLoading: true, error: '' });
         }
       })
@@ -475,7 +498,16 @@ export function DashboardPage({ onNavigate }) {
   async function handleDeleteNote(noteId) {
     try {
       await deleteNote(noteId);
-      setNotes((current) => current.filter((item) => item.id !== noteId));
+      setNotes((current) => removeDeletedNote(current, noteId));
+      setWorkspaceState((prev) => {
+        const key = String(noteId);
+        if (!Object.prototype.hasOwnProperty.call(prev.noteNotebookMap, key)) {
+          return prev;
+        }
+        const nextMap = { ...prev.noteNotebookMap };
+        delete nextMap[key];
+        return { ...prev, noteNotebookMap: nextMap };
+      });
     } catch (error) {
       throw new Error(
         getApiErrorMessage(error, 'Unable to delete note right now.'),
@@ -572,8 +604,12 @@ export function DashboardPage({ onNavigate }) {
         selectSidebarDestination={selectSidebarDestination}
       />
 
-      <main className="dashboard-main">
-        <div className="dashboard-plate-stage">
+      <main className={`dashboard-main ${selectedNotebook ? 'is-detail-view' : ''}`}>
+        <div
+          className={`dashboard-plate-stage ${
+            selectedNotebook ? 'is-detail-view' : ''
+          }`}
+        >
           <DashboardHeader
             greetingText={greetingText}
             avatarInitial={avatarInitial}
