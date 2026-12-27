@@ -27,7 +27,7 @@ export function DashboardSearch({
   setNotebookFilter,
   notebookSort,
   setNotebookSort,
-  onCreateNotebook,
+  onCreateNote,
   normalizedQuery,
   matchingNotes,
   notesError,
@@ -62,10 +62,10 @@ export function DashboardSearch({
         <button
           type="button"
           className="scrapbook-pill-btn scrapbook-pill-btn-pink"
-          onClick={onCreateNotebook}
+          onClick={onCreateNote}
         >
           <PlusIcon width={16} height={16} />
-          <span>New Notebook</span>
+          <span>New Note</span>
         </button>
         <div className="popover-anchor" data-popover-container="true">
           <button

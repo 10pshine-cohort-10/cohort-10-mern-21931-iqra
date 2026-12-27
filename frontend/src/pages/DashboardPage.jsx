@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
 import {
   createNote,
@@ -8,7 +8,6 @@ import {
 } from '../api/notesApi';
 import { useAuth } from '../context/auth-context';
 import {
-  COVER_THEMES,
   buildChecklistHtml,
   getAllNotebooks,
   getDashboardGreeting,
@@ -29,6 +28,8 @@ import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
 import { removeDeletedNote } from '../components/dashboard/noteDeletion';
 import './DashboardPage.css';
+
+const NoteEditorView = lazy(() => import('../components/dashboard/NoteEditorView'));
 
 export function DashboardPage({ onNavigate }) {
   const { user, logout } = useAuth();
@@ -107,6 +108,8 @@ export function DashboardPage({ onNavigate }) {
   }
   const [activeNav, setActiveNav] = useState('home'); // 'home' | 'notebooks' | 'profile'
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [isCreatingNote, setIsCreatingNote] = useState(false);
   const [openingNotebookId, setOpeningNotebookId] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
@@ -119,13 +122,10 @@ export function DashboardPage({ onNavigate }) {
   const [activeModal, setActiveModal] = useState(null);
   const [targetNotebookId, setTargetNotebookId] = useState('notes');
   const [noteTitle, setNoteTitle] = useState('');
-  const [noteContent, setNoteContent] = useState('');
   const [checklistItems, setChecklistItems] = useState([
     { id: 1, text: '', done: false },
     { id: 2, text: '', done: false },
   ]);
-  const [newNotebookName, setNewNotebookName] = useState('');
-  const [newNotebookTheme, setNewNotebookTheme] = useState('sage');
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -239,10 +239,7 @@ export function DashboardPage({ onNavigate }) {
     };
   }, [isSubmittingModal]);
 
-  const allNotebooks = useMemo(
-    () => getAllNotebooks(workspaceState.customNotebooks),
-    [workspaceState.customNotebooks]
-  );
+  const allNotebooks = useMemo(() => getAllNotebooks(), []);
 
   const validNotebookIds = useMemo(
     () => new Set(allNotebooks.map((nb) => nb.id)),
@@ -320,12 +317,24 @@ export function DashboardPage({ onNavigate }) {
     [allNotebooks, selectedNotebookId]
   );
 
+  const editingNote = useMemo(
+    () =>
+      editingNoteId === null
+        ? null
+        : notes.find((item) => String(item.id) === String(editingNoteId)) || null,
+    [notes, editingNoteId]
+  );
+
   function openNoteComposer(preferredNotebookId) {
-    setTargetNotebookId(preferredNotebookId || selectedNotebookId || 'notes');
+    const notebookId = preferredNotebookId || selectedNotebookId || 'notes';
+    setTargetNotebookId(notebookId);
+    setSelectedNotebookId(notebookId);
+    setActiveNav('notebooks');
+    setEditingNoteId(null);
+    setIsCreatingNote(true);
     setNoteTitle('');
-    setNoteContent('');
     setModalError('');
-    setActiveModal('note');
+    setActiveModal(null);
   }
 
   function openChecklistComposer(preferredNotebookId) {
@@ -339,40 +348,18 @@ export function DashboardPage({ onNavigate }) {
     setActiveModal('checklist');
   }
 
-  function openNewNotebookModal() {
-    setNewNotebookName('');
-    setNewNotebookTheme('sage');
-    setModalError('');
-    setActiveModal('notebook');
-  }
-
   function closeModal() {
     if (isSubmittingModal) return;
     setActiveModal(null);
     setModalError('');
   }
 
-  async function handleSaveNoteModal(event) {
-    event.preventDefault();
-    if (isSubmittingModal) return;
-
-    const title = noteTitle.trim();
-    if (!title) {
-      setModalError('Please enter a title.');
-      return;
+  async function handleSaveNoteModal(payload) {
+    if (isSubmittingModal) {
+      throw new Error('A note is already being saved.');
     }
-    if (title.length > 200) {
-      setModalError('Title must be 200 characters or fewer.');
-      return;
-    }
-
     setIsSubmittingModal(true);
     setModalError('');
-
-    const payload = { title };
-    if (noteContent) {
-      payload.content = noteContent;
-    }
 
     try {
       const data = await createNote(payload);
@@ -387,12 +374,14 @@ export function DashboardPage({ onNavigate }) {
           [String(data.note.id)]: targetNotebookId || 'notes',
         },
       }));
+      setSelectedNotebookId(targetNotebookId || 'notes');
+      setIsCreatingNote(false);
       setActiveModal(null);
       setNoteTitle('');
-      setNoteContent('');
     } catch (error) {
-      setModalError(
-        getApiErrorMessage(error, 'Unable to create your note right now.')
+      throw new Error(
+        getApiErrorMessage(error, 'Unable to create your note right now.'),
+        { cause: error }
       );
     } finally {
       setIsSubmittingModal(false);
@@ -446,46 +435,13 @@ export function DashboardPage({ onNavigate }) {
     }
   }
 
-  function handleSaveNewNotebookModal(event) {
-    event.preventDefault();
-    const cleanedName = newNotebookName.trim();
-    if (!cleanedName) {
-      setModalError('Please enter a notebook name.');
-      return;
-    }
-    if (cleanedName.length > 32) {
-      setModalError('Notebook name must be 32 characters or fewer.');
-      return;
-    }
-
-    const slugBase = cleanedName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    const id = `${slugBase || 'notebook'}-${Date.now().toString(36)}`;
-
-    setWorkspaceState((prev) => ({
-      ...prev,
-      customNotebooks: [
-        ...prev.customNotebooks,
-        {
-          id,
-          name: cleanedName,
-          theme: newNotebookTheme,
-          description: 'Custom notebook shelf for your notes and lists.',
-        },
-      ],
-    }));
-    setActiveModal(null);
-    setSelectedNotebookId(id);
-    setActiveNav('notebooks');
-  }
-
   async function handleUpdateNote(noteId, updates) {
     try {
       const data = await updateNote(noteId, updates);
       setNotes((current) =>
-        current.map((item) => (item.id === noteId ? data.note : item))
+        current.map((item) =>
+          String(item.id) === String(noteId) ? data.note : item
+        )
       );
     } catch (error) {
       throw new Error(
@@ -495,10 +451,18 @@ export function DashboardPage({ onNavigate }) {
     }
   }
 
+  async function handleSaveEditedNote(noteId, updates) {
+    await handleUpdateNote(noteId, updates);
+    setEditingNoteId(null);
+  }
+
   async function handleDeleteNote(noteId) {
     try {
       await deleteNote(noteId);
       setNotes((current) => removeDeletedNote(current, noteId));
+      if (String(editingNoteId) === String(noteId)) {
+        setEditingNoteId(null);
+      }
       setWorkspaceState((prev) => {
         const key = String(noteId);
         if (!Object.prototype.hasOwnProperty.call(prev.noteNotebookMap, key)) {
@@ -574,6 +538,8 @@ export function DashboardPage({ onNavigate }) {
       setOpeningNotebookId(null);
     }
     setActiveNav(destination);
+    setEditingNoteId(null);
+    setIsCreatingNote(false);
     setIsDrawerOpen(false);
     setOpenMenu(null);
     if (destination === 'home' || destination === 'notebooks') {
@@ -621,6 +587,8 @@ export function DashboardPage({ onNavigate }) {
             onOpenNewNote={openNoteComposer}
             onOpenProfile={() => {
               setActiveNav('profile');
+              setEditingNoteId(null);
+              setIsCreatingNote(false);
               setSelectedNotebookId(null);
             }}
             onLogout={handleLogout}
@@ -692,18 +660,45 @@ export function DashboardPage({ onNavigate }) {
                 </button>
               </div>
             </section>
+          ) : isCreatingNote && selectedNotebook ? (
+            <Suspense fallback={<div className="note-editor-loading" role="status">Loading editor…</div>}>
+              <NoteEditorView
+                key={`new-${selectedNotebook.id}`}
+                notebook={selectedNotebook}
+                notebooks={allNotebooks}
+                note={{ id: null, title: '', content: '' }}
+                isNewNote
+                onNotebookChange={(notebookId) => {
+                  setTargetNotebookId(notebookId);
+                  setSelectedNotebookId(notebookId);
+                }}
+                onCancel={() => setIsCreatingNote(false)}
+                onSave={handleSaveNoteModal}
+              />
+            </Suspense>
+          ) : selectedNotebook && editingNote ? (
+            <Suspense fallback={<div className="note-editor-loading" role="status">Loading editor…</div>}>
+              <NoteEditorView
+                key={editingNote.id}
+                notebook={selectedNotebook}
+                note={editingNote}
+                onCancel={() => setEditingNoteId(null)}
+                onSave={handleSaveEditedNote}
+              />
+            </Suspense>
           ) : selectedNotebook ? (
             <NotebookDetailView
               notebook={selectedNotebook}
               notes={notesByNotebook.get(selectedNotebook.id) || []}
               isLoadingNotes={isLoadingNotes}
               onBack={() => {
+                setEditingNoteId(null);
                 setSelectedNotebookId(null);
                 setActiveNav('home');
               }}
               onOpenNewNote={openNoteComposer}
               onOpenNewChecklist={openChecklistComposer}
-              onUpdateNote={handleUpdateNote}
+              onEditNote={(note) => setEditingNoteId(note.id)}
               onDeleteNote={handleDeleteNote}
             />
           ) : (
@@ -717,7 +712,7 @@ export function DashboardPage({ onNavigate }) {
                 setNotebookFilter={setNotebookFilter}
                 notebookSort={notebookSort}
                 setNotebookSort={setNotebookSort}
-                onCreateNotebook={openNewNotebookModal}
+                onCreateNote={() => openNoteComposer(selectedNotebookId || 'notes')}
                 normalizedQuery={normalizedQuery}
                 matchingNotes={matchingNotes}
                 notesError={notesError}
@@ -761,18 +756,9 @@ export function DashboardPage({ onNavigate }) {
         setTargetNotebookId={setTargetNotebookId}
         noteTitle={noteTitle}
         setNoteTitle={setNoteTitle}
-        noteContent={noteContent}
-        setNoteContent={setNoteContent}
-        handleSaveNoteModal={handleSaveNoteModal}
         checklistItems={checklistItems}
         setChecklistItems={setChecklistItems}
         handleSaveChecklistModal={handleSaveChecklistModal}
-        newNotebookName={newNotebookName}
-        setNewNotebookName={setNewNotebookName}
-        COVER_THEMES={COVER_THEMES}
-        newNotebookTheme={newNotebookTheme}
-        setNewNotebookTheme={setNewNotebookTheme}
-        handleSaveNewNotebookModal={handleSaveNewNotebookModal}
       />
     </div>
   );

@@ -14,7 +14,6 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
-  mergeNotebooks,
   resolveNoteNotebookId,
   saveWorkspaceState,
 } from './notebookHelpers';
@@ -31,8 +30,8 @@ export const STARTER_NOTEBOOKS = STARTER_NOTEBOOK_DEFINITIONS.map((item) => ({
   ...COVER_THEMES[item.theme],
 }));
 
-export function getAllNotebooks(customNotebooks) {
-  return mergeNotebooks(STARTER_NOTEBOOKS, customNotebooks, COVER_THEMES);
+export function getAllNotebooks() {
+  return STARTER_NOTEBOOKS;
 }
 
 export {

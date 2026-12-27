@@ -43,65 +43,50 @@ function getVisitStorageKey(userId) {
   return `${VISIT_STORAGE_PREFIX}.${userId ?? 'guest'}`;
 }
 
-export function hasVisitedDashboard(userId, storage = globalThis.localStorage) {
-  if (!storage || typeof storage.getItem !== 'function') {
-    return false;
-  }
+function resolveStorage(injectedStorage) {
+  if (injectedStorage !== undefined) return injectedStorage;
 
   try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function hasVisitedDashboard(userId, injectedStorage) {
+  const storage = resolveStorage(injectedStorage);
+
+  try {
+    if (!storage || typeof storage.getItem !== 'function') return false;
     return storage.getItem(getVisitStorageKey(userId)) === '1';
   } catch {
     return false;
   }
 }
 
-export function markDashboardVisited(userId, storage = globalThis.localStorage) {
-  if (!storage || typeof storage.setItem !== 'function') {
-    return;
-  }
+export function markDashboardVisited(userId, injectedStorage) {
+  const storage = resolveStorage(injectedStorage);
 
   try {
+    if (!storage || typeof storage.setItem !== 'function') return;
     storage.setItem(getVisitStorageKey(userId), '1');
   } catch {
     // Ignore storage quota or private-browsing write errors cleanly.
   }
 }
 
-export function loadWorkspaceState(userId, storage = globalThis.localStorage) {
-  const empty = { customNotebooks: [], noteNotebookMap: {} };
-  if (!storage || typeof storage.getItem !== 'function') {
-    return empty;
-  }
+export function loadWorkspaceState(userId, injectedStorage) {
+  const storage = resolveStorage(injectedStorage);
+  const empty = { noteNotebookMap: {} };
 
   try {
+    if (!storage || typeof storage.getItem !== 'function') return empty;
     const raw = storage.getItem(getStorageKey(userId));
     if (!raw) return empty;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return empty;
     }
-    const customNotebooks = Array.isArray(parsed?.customNotebooks)
-      ? parsed.customNotebooks.filter(
-          (item) =>
-            item &&
-            typeof item.id === 'string' &&
-            item.id.trim().length > 0 &&
-            typeof item.name === 'string' &&
-            item.name.trim().length > 0
-        ).map((item) => ({
-          id: item.id.trim(),
-          name: item.name.trim(),
-          theme:
-            typeof item.theme === 'string' &&
-            Object.prototype.hasOwnProperty.call(NOTEBOOK_THEME_PALETTES, item.theme)
-              ? item.theme
-              : 'sage',
-          description:
-            typeof item.description === 'string'
-              ? item.description
-              : 'Custom notebook shelf for your notes and lists.',
-        }))
-      : [];
     const noteNotebookMap = {};
     if (
       parsed.noteNotebookMap &&
@@ -114,7 +99,7 @@ export function loadWorkspaceState(userId, storage = globalThis.localStorage) {
         }
       }
     }
-    return { customNotebooks, noteNotebookMap };
+    return { noteNotebookMap };
   } catch {
     return empty;
   }
@@ -123,17 +108,15 @@ export function loadWorkspaceState(userId, storage = globalThis.localStorage) {
 export function saveWorkspaceState(
   userId,
   state,
-  storage = globalThis.localStorage
+  injectedStorage
 ) {
-  if (!storage || typeof storage.setItem !== 'function' || !state) {
-    return;
-  }
+  const storage = resolveStorage(injectedStorage);
 
   try {
+    if (!storage || typeof storage.setItem !== 'function' || !state) return;
     storage.setItem(
       getStorageKey(userId),
       JSON.stringify({
-        customNotebooks: state.customNotebooks,
         noteNotebookMap: state.noteNotebookMap,
       })
     );
@@ -169,28 +152,6 @@ export function getMatchingNotes(notes, query, notebooks, noteNotebookMap, valid
         notebookName: notebookNameById.get(notebookId) || 'Notes',
       };
     });
-}
-
-export function mergeNotebooks(starterNotebooks, customNotebooks, coverThemes) {
-  const fallbackTheme = coverThemes.sage || {
-    cover: '',
-    ...NOTEBOOK_THEME_PALETTES.sage,
-  };
-  const mappedCustom = (customNotebooks || []).map((notebook) => {
-    const style = coverThemes[notebook.theme] || fallbackTheme;
-    return {
-      ...notebook,
-      cover: style.cover,
-      accent: style.accent,
-      surface: style.surface,
-      isStarter: false,
-    };
-  });
-
-  return [
-    ...starterNotebooks.map((notebook) => ({ ...notebook, isStarter: true })),
-    ...mappedCustom,
-  ];
 }
 
 export function getReadableText(content) {

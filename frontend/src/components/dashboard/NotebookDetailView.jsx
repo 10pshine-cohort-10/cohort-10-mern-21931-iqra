@@ -8,7 +8,7 @@ import {
   PlusIcon,
   TrashIcon,
 } from './DashboardIcons';
-import { getContentPreview, getReadableText } from './notebooks';
+import { getContentPreview } from './notebooks';
 import { runDeleteOnce } from './noteDeletion';
 
 function formatNoteDate(dateValue) {
@@ -29,14 +29,9 @@ export function NotebookDetailView({
   onBack,
   onOpenNewNote,
   onOpenNewChecklist,
-  onUpdateNote,
+  onEditNote,
   onDeleteNote,
 }) {
-  const [editingNoteId, setEditingNoteId] = useState(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editContent, setEditContent] = useState('');
-  const [editError, setEditError] = useState('');
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [deletingNoteId, setDeletingNoteId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState('');
@@ -46,50 +41,6 @@ export function NotebookDetailView({
   const detailViewRef = useRef(null);
   const deleteDialogRef = useRef(null);
   const deleteCancelButtonRef = useRef(null);
-
-  function startEditing(note) {
-    setEditingNoteId(note.id);
-    setEditTitle(note.title || '');
-    setEditContent(getReadableText(note.content));
-    setEditError('');
-  }
-
-  function cancelEditing() {
-    setEditingNoteId(null);
-    setEditTitle('');
-    setEditContent('');
-    setEditError('');
-  }
-
-  async function handleSaveEdit(event, noteId) {
-    event.preventDefault();
-    if (isSavingEdit) return;
-
-    const trimmedTitle = editTitle.trim();
-    if (!trimmedTitle) {
-      setEditError('Please enter a title.');
-      return;
-    }
-    if (trimmedTitle.length > 200) {
-      setEditError('Title must be 200 characters or fewer.');
-      return;
-    }
-
-    setIsSavingEdit(true);
-    setEditError('');
-
-    try {
-      await onUpdateNote(noteId, {
-        title: trimmedTitle,
-        content: editContent,
-      });
-      cancelEditing();
-    } catch (error) {
-      setEditError(error.message || 'Unable to save changes right now.');
-    } finally {
-      setIsSavingEdit(false);
-    }
-  }
 
   async function handleDelete(noteId) {
     if (deleteInFlightRef.current) return;
@@ -101,9 +52,6 @@ export function NotebookDetailView({
         onDeleteNote(noteId)
       );
       if (!didDelete) return;
-      if (editingNoteId === noteId) {
-        cancelEditing();
-      }
       setDeleteTarget(null);
       requestAnimationFrame(() => {
         if (deleteTriggerRef.current?.isConnected) {
@@ -261,11 +209,6 @@ export function NotebookDetailView({
               alt=""
               className="notebook-hero-cover-img"
             />
-            {!notebook.isStarter && (
-              <div className="notebook-hero-label">
-                <span className="notebook-hero-label-name">{notebook.name}</span>
-              </div>
-            )}
           </div>
 
           <div className="notebook-hero-meta">
@@ -334,114 +277,53 @@ export function NotebookDetailView({
       ) : (
         <div className="notebook-entries-grid">
           {notes.map((note) => {
-            const isEditing = editingNoteId === note.id;
             const dateLabel = formatNoteDate(note.updatedAt || note.createdAt);
 
             return (
               <article
-                className={`notebook-entry-card ${isEditing ? 'is-editing' : ''}`}
+                className="notebook-entry-card is-interactive"
                 key={note.id}
+                onClick={(event) => {
+                  if (event.target.closest('.notebook-entry-controls')) return;
+                  onEditNote(note);
+                }}
               >
-                {isEditing ? (
-                  <form
-                    className="notebook-edit-form"
-                    onSubmit={(event) => handleSaveEdit(event, note.id)}
+                <div className="notebook-entry-header">
+                  <h3
+                    className="notebook-entry-title"
+                    title={note.title || 'Untitled note'}
                   >
-                    {editError && (
-                      <div className="scrapbook-alert" role="alert">
-                        {editError}
-                      </div>
-                    )}
-                    <div className="scrapbook-field">
-                      <label
-                        className="scrapbook-field-label"
-                        htmlFor={`edit-title-${note.id}`}
-                      >
-                        Title
-                      </label>
-                      <input
-                        id={`edit-title-${note.id}`}
-                        className="scrapbook-input"
-                        value={editTitle}
-                        onChange={(event) => setEditTitle(event.target.value)}
-                        maxLength={200}
-                        disabled={isSavingEdit}
-                      />
-                    </div>
-                    <div className="scrapbook-field">
-                      <label
-                        className="scrapbook-field-label"
-                        htmlFor={`edit-content-${note.id}`}
-                      >
-                        Note Content
-                      </label>
-                      <textarea
-                        id={`edit-content-${note.id}`}
-                        className="scrapbook-textarea"
-                        value={editContent}
-                        onChange={(event) => setEditContent(event.target.value)}
-                        rows={4}
-                        disabled={isSavingEdit}
-                      />
-                    </div>
-                    <div className="notebook-edit-actions">
-                      <button
-                        type="submit"
-                        className="scrapbook-pill-btn scrapbook-pill-btn-pink scrapbook-pill-btn-compact"
-                        disabled={isSavingEdit}
-                      >
-                        {isSavingEdit ? 'Saving…' : 'Save Changes'}
-                      </button>
-                      <button
-                        type="button"
-                        className="scrapbook-back-btn"
-                        onClick={cancelEditing}
-                        disabled={isSavingEdit}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <>
-                    <div className="notebook-entry-header">
-                      <h3
-                        className="notebook-entry-title"
-                        title={note.title || 'Untitled note'}
-                      >
-                        {note.title || 'Untitled note'}
-                      </h3>
-                      <div className="notebook-entry-controls">
-                        <button
-                          type="button"
-                          className="notebook-icon-btn"
-                          onClick={() => startEditing(note)}
-                          aria-label={`Edit ${note.title}`}
-                        >
-                          <EditIcon />
-                        </button>
-                        <button
-                          type="button"
-                          className="notebook-icon-btn notebook-icon-btn-danger"
-                          onClick={(event) => {
-                            deleteTriggerRef.current = event.currentTarget;
-                            setDeleteError('');
-                            setDeleteTarget(note);
-                          }}
-                          disabled={Boolean(deletingNoteId)}
-                          aria-label={`Delete ${note.title}`}
-                        >
-                          <TrashIcon />
-                        </button>
-                      </div>
-                    </div>
-                    <p className="notebook-entry-preview">
-                      {getContentPreview(note.content, 140)}
-                    </p>
-                    {dateLabel && (
-                      <p className="notebook-entry-meta">Updated {dateLabel}</p>
-                    )}
-                  </>
+                    {note.title || 'Untitled note'}
+                  </h3>
+                  <div className="notebook-entry-controls">
+                    <button
+                      type="button"
+                      className="notebook-icon-btn"
+                      onClick={() => onEditNote(note)}
+                      aria-label={`Edit ${note.title}`}
+                    >
+                      <EditIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="notebook-icon-btn notebook-icon-btn-danger"
+                      onClick={(event) => {
+                        deleteTriggerRef.current = event.currentTarget;
+                        setDeleteError('');
+                        setDeleteTarget(note);
+                      }}
+                      disabled={Boolean(deletingNoteId)}
+                      aria-label={`Delete ${note.title}`}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                </div>
+                <p className="notebook-entry-preview">
+                  {getContentPreview(note.content, 140)}
+                </p>
+                {dateLabel && (
+                  <p className="notebook-entry-meta">Updated {dateLabel}</p>
                 )}
               </article>
             );

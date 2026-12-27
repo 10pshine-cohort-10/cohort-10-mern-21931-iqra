@@ -151,6 +151,87 @@ describe('Notes CRUD API', function () {
       expect(rows[0].content).to.equal('<p>Agenda <strong>items</strong></p>');
     });
 
+    it('preserves checked and unchecked checklist markers through API sanitization', async function () {
+      const owner = await createAuthenticatedUser('checklist-markers');
+      const expectedContent =
+        `<ul><li>${'\u2610'} Unchecked <strong>task</strong></li><li>${'\u2611'} Checked task</li></ul>`;
+
+      const res = await request(app)
+        .post('/api/notes')
+        .set('Cookie', owner.cookie)
+        .send({
+          title: 'Checklist states',
+          content:
+            `<ul><li>${'\u2610'} Unchecked <strong>task</strong></li><li>${'\u2611'} Checked task</li></ul>`,
+        });
+
+      expect(res.status).to.equal(201);
+      expect(res.body.note.content).to.equal(expectedContent);
+      expect(res.body.note.content).to.include(`${'\u2610'} Unchecked`);
+      expect(res.body.note.content).to.include(`${'\u2611'} Checked`);
+      expect(res.body.note.content).to.include('<strong>task</strong>');
+      expect(res.body.note.content).to.not.equal(
+        `<ul><li>${'\u2610'} Unchecked <strong>task</strong></li><li>${'\u2610'} Checked task</li></ul>`
+      );
+
+      const [rows] = await pool.execute(
+        'SELECT content FROM notes WHERE id = ?',
+        [res.body.note.id]
+      );
+      expect(rows).to.have.lengthOf(1);
+      expect(rows[0].content).to.equal(expectedContent);
+    });
+
+    it('preserves only allowlisted rich-text font styles', async function () {
+      const owner = await createAuthenticatedUser('font-style');
+      const fontFamilies = [
+        'Arial, sans-serif', 'Arial Black, sans-serif', 'Arial Narrow, sans-serif',
+        'Aptos, sans-serif', 'Calibri, sans-serif', 'Cambria, serif',
+        'Candara, sans-serif', 'Comic Sans MS, cursive', 'Consolas, monospace',
+        'Constantia, serif', 'Corbel, sans-serif', 'Courier New, monospace',
+        'Georgia, serif', 'Impact, sans-serif', 'Lucida Console, monospace',
+        'Segoe UI, sans-serif', 'Segoe Script, cursive', 'Tahoma, sans-serif',
+        'Times New Roman, serif', 'Trebuchet MS, sans-serif', 'Verdana, sans-serif',
+      ];
+      const fontSizes = [
+        '8px', '9px', '10px', '11px', '12px', '14px', '16px', '18px',
+        '20px', '22px', '24px', '26px', '28px', '36px', '48px', '72px',
+        '13px', '32px',
+      ];
+      const safeFontMarkup = fontFamilies
+        .map((family, index) => `<span style="font-family: ${family}">Family${index}</span>`)
+        .join('');
+      const safeSizeMarkup = fontSizes
+        .map((size, index) => `<span style="font-size: ${size}">Size${index}</span>`)
+        .join('');
+
+      const res = await request(app)
+        .post('/api/notes')
+        .set('Cookie', owner.cookie)
+        .send({
+          title: 'Font Style Note',
+          content:
+            `<p>${safeFontMarkup}${safeSizeMarkup}<span style="font-family: Arial, serif; font-size: 15px">Unsupported exact values</span><span style="font-family: system-ui, sans-serif; font-size: 100px; background: url(javascript:alert(1))">Unsafe style</span></p>`,
+        });
+
+      expect(res.status).to.equal(201);
+      const content = res.body.note.content;
+      for (const family of fontFamilies) {
+        expect(content).to.include(`font-family:${family}`);
+      }
+      for (const size of fontSizes) {
+        expect(content).to.include(`font-size:${size}`);
+      }
+      expect(content).to.include('Family20');
+      expect(content).to.include('Size17');
+      expect(content).to.include('Unsafe style');
+      expect(content).to.include('Unsupported exact values');
+      expect(content).to.not.include('system-ui');
+      expect(content).to.not.include('font-size:15px');
+      expect(content).to.not.include('font-size:100px');
+      expect(content).to.not.include('background');
+    });
+
     it('preserves null and empty string content', async function () {
       const owner = await createAuthenticatedUser('null-empty');
 

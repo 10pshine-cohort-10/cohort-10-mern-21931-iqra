@@ -54,9 +54,20 @@ const SANITIZE_HTML_OPTIONS = {
     'hr',
     'sub',
     'sup',
+    'span',
   ],
   allowedAttributes: {
     a: ['href'],
+    span: ['style'],
+  },
+  allowedStyles: {
+    span: {
+      'font-family': [
+        /^(Arial, sans-serif|Arial Black, sans-serif|Arial Narrow, sans-serif|Aptos, sans-serif|Calibri, sans-serif|Cambria, serif|Candara, sans-serif|Comic Sans MS, cursive|Consolas, monospace|Constantia, serif|Corbel, sans-serif|Courier New, monospace|Georgia, serif|Impact, sans-serif|Lucida Console, monospace|Segoe UI, sans-serif|Segoe Script, cursive|Tahoma, sans-serif|Times New Roman, serif|Trebuchet MS, sans-serif|Verdana, sans-serif)$/i,
+      ],
+      // 13px and 32px remain allowed for older saved notes from the prior editor.
+      'font-size': [/^(8|9|10|11|12|13|14|16|18|20|22|24|26|28|32|36|48|72)px$/],
+    },
   },
   allowedSchemes: ['http', 'https'],
   allowedSchemesByTag: {

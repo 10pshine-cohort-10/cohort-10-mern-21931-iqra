@@ -11,17 +11,9 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
-  mergeNotebooks,
   resolveNoteNotebookId,
   saveWorkspaceState,
 } from './notebookHelpers.js';
-
-const MOCK_COVER_THEMES = {
-  sage: { cover: 'cover-notes.png', ...NOTEBOOK_THEME_PALETTES.sage },
-  butter: { cover: 'cover-planner.png', ...NOTEBOOK_THEME_PALETTES.butter },
-  peach: { cover: 'cover-personal.png', ...NOTEBOOK_THEME_PALETTES.peach },
-  lavender: { cover: 'cover-magical.png', ...NOTEBOOK_THEME_PALETTES.lavender },
-};
 
 test('starter notebooks include Notes, Planner, Personal, and Magical', () => {
   assert.deepEqual(
@@ -72,7 +64,7 @@ test('getFirstName extracts first name and avoids falling back to email', () => 
   assert.equal(getFirstName(undefined), 'Friend');
 });
 
-test('workspace storage persists custom notebooks and note mappings safely', () => {
+test('workspace storage persists note mappings and ignores legacy custom notebooks', () => {
   const memory = new Map();
   const mockStorage = {
     getItem: (key) => (memory.has(key) ? memory.get(key) : null),
@@ -80,35 +72,31 @@ test('workspace storage persists custom notebooks and note mappings safely', () 
   };
 
   const initial = loadWorkspaceState('user-42', mockStorage);
-  assert.deepEqual(initial, { customNotebooks: [], noteNotebookMap: {} });
+  assert.deepEqual(initial, { noteNotebookMap: {} });
 
   saveWorkspaceState(
     'user-42',
     {
-      customNotebooks: [
-        { id: 'reading-log', name: 'Reading Log', theme: 'butter' },
-      ],
       noteNotebookMap: { 101: 'planner', 102: 'reading-log' },
     },
     mockStorage
   );
 
   const loaded = loadWorkspaceState('user-42', mockStorage);
-  const all = mergeNotebooks(
-    STARTER_NOTEBOOK_DEFINITIONS,
-    loaded.customNotebooks,
-    MOCK_COVER_THEMES
-  );
-  const validIds = new Set(all.map((nb) => nb.id));
-
-  assert.equal(all.length, 5);
-  assert.equal(all[4].name, 'Reading Log');
+  const validIds = new Set(STARTER_NOTEBOOK_DEFINITIONS.map((notebook) => notebook.id));
+  assert.deepEqual(loaded, {
+    noteNotebookMap: { 101: 'planner', 102: 'reading-log' },
+  });
   assert.equal(resolveNoteNotebookId(101, loaded.noteNotebookMap, validIds), 'planner');
   assert.equal(
     resolveNoteNotebookId(102, loaded.noteNotebookMap, validIds),
-    'reading-log'
+    'notes'
   );
   assert.equal(resolveNoteNotebookId(999, loaded.noteNotebookMap, validIds), 'notes');
+  assert.equal(
+    JSON.parse(mockStorage.getItem('folio.dashboard.notebooks.v1.user-42')).customNotebooks,
+    undefined
+  );
 });
 
 test('workspace storage validates legacy custom notebooks and note mappings', () => {
@@ -137,20 +125,74 @@ test('workspace storage validates legacy custom notebooks and note mappings', ()
   };
 
   assert.deepEqual(loadWorkspaceState('user-9', mockStorage), {
-    customNotebooks: [
-      {
-        id: 'reading-log',
-        name: 'Reading Log',
-        theme: 'sage',
-        description: 'Custom notebook shelf for your notes and lists.',
-      },
-    ],
     noteNotebookMap: { 55: 'reading-log' },
   });
   assert.deepEqual(loadWorkspaceState('user-10', mockStorage), {
-    customNotebooks: [],
     noteNotebookMap: {},
   });
+});
+
+test('storage helpers safely handle throwing localStorage access and honor injected storage', () => {
+  const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new Error('localStorage access is blocked');
+    },
+  });
+
+  try {
+    assert.equal(hasVisitedDashboard('blocked-user'), false);
+    assert.doesNotThrow(() => markDashboardVisited('blocked-user'));
+    assert.deepEqual(loadWorkspaceState('blocked-user'), { noteNotebookMap: {} });
+    assert.doesNotThrow(() =>
+      saveWorkspaceState('blocked-user', { noteNotebookMap: { 101: 'planner' } })
+    );
+
+    const throwingStorage = {
+      getItem() {
+        throw new Error('storage read failed');
+      },
+      setItem() {
+        throw new Error('storage write failed');
+      },
+    };
+    assert.equal(hasVisitedDashboard('throwing-user', throwingStorage), false);
+    assert.doesNotThrow(() => markDashboardVisited('throwing-user', throwingStorage));
+    assert.deepEqual(loadWorkspaceState('throwing-user', throwingStorage), {
+      noteNotebookMap: {},
+    });
+    assert.doesNotThrow(() =>
+      saveWorkspaceState(
+        'throwing-user',
+        { noteNotebookMap: { 101: 'planner' } },
+        throwingStorage
+      )
+    );
+
+    const values = new Map();
+    const injectedStorage = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    };
+
+    markDashboardVisited('injected-user', injectedStorage);
+    assert.equal(hasVisitedDashboard('injected-user', injectedStorage), true);
+    saveWorkspaceState(
+      'injected-user',
+      { noteNotebookMap: { 101: 'planner' } },
+      injectedStorage
+    );
+    assert.deepEqual(loadWorkspaceState('injected-user', injectedStorage), {
+      noteNotebookMap: { 101: 'planner' },
+    });
+  } finally {
+    if (previousDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', previousDescriptor);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
 });
 
 test('buildChecklistHtml escapes HTML safely and getContentPreview strips tags', () => {

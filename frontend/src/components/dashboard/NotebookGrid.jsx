@@ -67,11 +67,6 @@ export function NotebookGrid({
                   <div className="notebook-cover-flap">
                     <div className="notebook-cover-face notebook-cover-front">
                       <img src={notebook.cover} alt="" className="notebook-cover-img" draggable="false" />
-                      {!notebook.isStarter && (
-                        <div className="notebook-label-overlay notebook-label-custom">
-                          <span className="notebook-label-name">{notebook.name}</span>
-                        </div>
-                      )}
                     </div>
                     <div className="notebook-cover-face notebook-cover-back" aria-hidden="true" />
                   </div>
