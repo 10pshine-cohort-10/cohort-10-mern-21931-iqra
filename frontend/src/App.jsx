@@ -2,19 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { GuestRoute } from './components/GuestRoute';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { DashboardPage } from './pages/DashboardPage';
-import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import './App.css';
 
-const VALID_PATHS = new Set(['/', '/login', '/register', '/dashboard']);
+const VALID_PATHS = new Set(['/login', '/register', '/dashboard']);
 
 function normalizePath(pathname) {
   if (!pathname || pathname === '/') {
-    return '/';
+    return '/register';
   }
   const trimmed = pathname.replace(/\/+$/, '');
-  return VALID_PATHS.has(trimmed) ? trimmed : '/';
+  return VALID_PATHS.has(trimmed) ? trimmed : '/register';
 }
 
 function readLocationState() {
@@ -79,7 +78,11 @@ function App() {
     );
   }
 
-  return <HomePage onNavigate={navigate} notice={route.notice} />;
+  return (
+    <GuestRoute onNavigate={navigate}>
+      <RegisterPage onNavigate={navigate} />
+    </GuestRoute>
+  );
 }
 
 export default App;
