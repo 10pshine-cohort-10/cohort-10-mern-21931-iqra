@@ -9,8 +9,8 @@ import {
 } from './DashboardIcons';
 import { HeaderLife } from './HeaderLife';
 
-export function DashboardHeader({
-  greetingText,
+export function DashboardUtilityControls({
+  extraClass = '',
   avatarInitial,
   user,
   notes,
@@ -21,12 +21,8 @@ export function DashboardHeader({
   onOpenProfile,
   onLogout,
   isLoggingOut,
-  isDrawerOpen,
-  setIsDrawerOpen,
 }) {
-  const isLongGreeting = greetingText.length > 16;
-
-  const renderUtilityControls = (extraClass = '') => (
+  return (
     <div
       className={`header-utility-row ${extraClass}`}
       data-popover-container="true"
@@ -72,20 +68,6 @@ export function DashboardHeader({
           </div>
         )}
       </div>
-
-      <span className="utility-icon-btn settings-visual" aria-hidden="true">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-        </svg>
-      </span>
 
       <div className="popover-anchor">
         <button
@@ -138,6 +120,42 @@ export function DashboardHeader({
       </div>
     </div>
   );
+}
+
+export function DashboardHeader({
+  greetingText,
+  avatarInitial,
+  user,
+  notes,
+  isLoadingNotes,
+  openMenu,
+  setOpenMenu,
+  onOpenNewNote,
+  onOpenProfile,
+  onLogout,
+  isLoggingOut,
+  isDrawerOpen,
+  setIsDrawerOpen,
+  showBanner = true,
+}) {
+  const isVeryLongGreeting = greetingText.length > 23;
+  const isLongGreeting = greetingText.length > 15;
+
+  const renderUtilityControls = (extraClass = '') => (
+    <DashboardUtilityControls
+      extraClass={extraClass}
+      avatarInitial={avatarInitial}
+      user={user}
+      notes={notes}
+      isLoadingNotes={isLoadingNotes}
+      openMenu={openMenu}
+      setOpenMenu={setOpenMenu}
+      onOpenNewNote={onOpenNewNote}
+      onOpenProfile={onOpenProfile}
+      onLogout={onLogout}
+      isLoggingOut={isLoggingOut}
+    />
+  );
 
   return (
     <>
@@ -171,35 +189,49 @@ export function DashboardHeader({
         {renderUtilityControls()}
       </header>
 
-      <header className="dashboard-header">
-        <HeaderLife />
-        {renderUtilityControls('desktop-only-utility header-top-actions')}
+      {showBanner ? (
+        <header className="dashboard-header">
+          <HeaderLife />
+          {renderUtilityControls('desktop-only-utility header-top-actions fx')}
 
-        <h1
-          className={`greeting-title ${isLongGreeting ? 'is-compact' : ''}`}
-          aria-label={greetingText}
-        >
-          {Array.from(greetingText).map((ch, index) => (
-            <span key={index} aria-hidden="true" style={{ '--i': index }}>
-              {ch === ' ' ? '\u00a0' : ch}
-            </span>
-          ))}
-        </h1>
-        <p className="greeting-subtitle">
-          Let&rsquo;s capture your thoughts today.
-        </p>
-        <svg
-          className="greeting-dash"
-          viewBox="0 0 120 36"
-          fill="none"
-          stroke="#ee9aa8"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <path pathLength="1" d="M3 30c22-6 56-14 112-22" />
-        </svg>
-      </header>
+          <h1
+            className={`greeting-title fx ${
+              isVeryLongGreeting
+                ? 'is-very-compact'
+                : isLongGreeting
+                  ? 'is-compact'
+                  : ''
+            }`}
+            aria-label={greetingText}
+          >
+            {Array.from(greetingText).map((ch, index) => (
+              <span key={index} aria-hidden="true" style={{ '--i': index }}>
+                {ch === ' ' ? '\u00a0' : ch}
+              </span>
+            ))}
+          </h1>
+          <div className="greeting-subtitle-row fx">
+            <p className="greeting-subtitle">
+              Let&rsquo;s capture your thoughts today.
+            </p>
+            <svg
+              className="greeting-dash"
+              viewBox="0 0 120 36"
+              fill="none"
+              stroke="#ee9aa8"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path pathLength="1" d="M3 30c22-6 56-14 112-22" />
+            </svg>
+          </div>
+        </header>
+      ) : (
+        <div className="detail-utility-bar desktop-only-utility">
+          {renderUtilityControls()}
+        </div>
+      )}
     </>
   );
 }

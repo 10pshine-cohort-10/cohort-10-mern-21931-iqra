@@ -1,10 +1,17 @@
-﻿import {
+﻿import plateImg from '../../assets/dashboard/plate.jpg';
+import {
   CloseIcon,
   HomeIcon,
   NotebookIcon,
   UserIcon,
 } from './DashboardIcons';
 import { LogoRibbon } from './LogoRibbon';
+
+const NAV_ITEMS = [
+  { id: 'home', label: 'Home', Icon: HomeIcon, top: 240 },
+  { id: 'notebooks', label: 'My Notebooks', Icon: NotebookIcon, top: 308 },
+  { id: 'profile', label: 'Profile', Icon: UserIcon, top: 369 },
+];
 
 export function DashboardSidebar({
   isDrawerOpen,
@@ -26,6 +33,14 @@ export function DashboardSidebar({
         className={`scrapbook-sidebar ${isDrawerOpen ? 'is-drawer-open' : ''}`}
         aria-label="Primary navigation"
       >
+        <img
+          className="sidebar-plate-img"
+          src={plateImg}
+          alt=""
+          aria-hidden="true"
+          draggable="false"
+        />
+
         <div className="sidebar-top-row">
           <button
             type="button"
@@ -47,45 +62,28 @@ export function DashboardSidebar({
         </div>
 
         <nav className="sidebar-nav" aria-label="Main">
-          <button
-            type="button"
-            className={`sidebar-nav-btn ${
-              activeNav === 'home' && !selectedNotebook ? 'is-active' : ''
-            }`}
-            aria-current={
-              activeNav === 'home' && !selectedNotebook ? 'page' : undefined
-            }
-            onClick={() => selectSidebarDestination('home')}
-          >
-            <HomeIcon />
-            <span>Home</span>
-          </button>
+          {NAV_ITEMS.map(({ id, label, Icon, top }) => {
+            const isActive =
+              id === 'home'
+                ? activeNav === 'home' && !selectedNotebook
+                : id === 'notebooks'
+                  ? activeNav === 'notebooks' || Boolean(selectedNotebook)
+                  : activeNav === 'profile' && !selectedNotebook;
 
-          <button
-            type="button"
-            className={`sidebar-nav-btn ${
-              activeNav === 'notebooks' || selectedNotebook ? 'is-active' : ''
-            }`}
-            aria-current={
-              activeNav === 'notebooks' || selectedNotebook ? 'page' : undefined
-            }
-            onClick={() => selectSidebarDestination('notebooks')}
-          >
-            <NotebookIcon />
-            <span>My Notebooks</span>
-          </button>
-
-          <button
-            type="button"
-            className={`sidebar-nav-btn ${
-              activeNav === 'profile' ? 'is-active' : ''
-            }`}
-            aria-current={activeNav === 'profile' ? 'page' : undefined}
-            onClick={() => selectSidebarDestination('profile')}
-          >
-            <UserIcon />
-            <span>Profile</span>
-          </button>
+            return (
+              <button
+                key={id}
+                type="button"
+                style={{ '--t': top }}
+                className={`sidebar-nav-btn ${isActive ? 'is-active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => selectSidebarDestination(id)}
+              >
+                <Icon />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </nav>
 
         <div className="sidebar-footer-decor">

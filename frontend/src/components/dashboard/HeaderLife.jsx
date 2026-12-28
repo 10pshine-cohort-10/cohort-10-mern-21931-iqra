@@ -1,13 +1,16 @@
-// Sparkle & petal coordinates from Claude's HeaderLife (relative to main canvas right of x=334)
+const HEADER_SCALE = 0.9;
+const mx = (x) => (x >= 960 ? 1672 - (1672 - x) * HEADER_SCALE : x);
+
+// Sparkle & petal coordinates from Claude's HeaderLife (in 1672 x 941 design space)
 const SPARKLES = [
-  [1086, 56, 20, 0],
-  [1218, 92, 14, 1.3],
-  [1498, 106, 18, 2.4],
-  [1590, 66, 14, 0.7],
-  [1022, 124, 12, 3.1],
-  [1424, 62, 16, 1.9],
-  [1640, 196, 12, 2.8],
-  [905, 112, 12, 3.6],
+  [1086, 50, 20, 0],
+  [1218, 83, 14, 1.3],
+  [1498, 95, 18, 2.4],
+  [1590, 59, 14, 0.7],
+  [1022, 112, 12, 3.1],
+  [1424, 56, 16, 1.9],
+  [1640, 176, 12, 2.8],
+  [905, 101, 12, 3.6],
 ];
 
 const DRIFT = [
@@ -29,9 +32,9 @@ export function HeaderLife() {
           className="header-spark"
           viewBox="0 0 24 24"
           style={{
-            '--x': x - 334,
-            '--y': y,
-            '--z': size,
+            '--x': mx(x),
+            '--y': y * HEADER_SCALE,
+            '--z': size * HEADER_SCALE,
             '--d': `${delay}s`,
           }}
         >
@@ -47,8 +50,8 @@ export function HeaderLife() {
           className="header-petal"
           viewBox="0 0 24 24"
           style={{
-            '--x': x - 334,
-            '--dx': dx,
+            '--x': mx(x),
+            '--dx': `${dx * HEADER_SCALE}`,
             '--dur': `${dur}s`,
             '--d': `${delay}s`,
             '--z': size,

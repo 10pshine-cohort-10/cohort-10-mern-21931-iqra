@@ -87,11 +87,160 @@ export const NOTE_EDITOR_FONT_FAMILIES = [
   { value: 'Times New Roman, serif', label: 'Times New Roman' },
   { value: 'Trebuchet MS, sans-serif', label: 'Trebuchet MS' },
   { value: 'Verdana, sans-serif', label: 'Verdana' },
+  // ZIP journal & handwritten writing fonts
+  { value: 'Lora, Georgia, serif', label: 'Lora' },
+  { value: 'Inter, system-ui, sans-serif', label: 'Inter' },
+  { value: 'Cormorant Garamond, Georgia, serif', label: 'Cormorant' },
+  { value: 'Playfair Display, Georgia, serif', label: 'Playfair Display' },
+  { value: 'EB Garamond, Georgia, serif', label: 'EB Garamond' },
+  { value: 'Crimson Pro, Georgia, serif', label: 'Crimson Pro' },
+  { value: 'Alegreya, Georgia, serif', label: 'Alegreya' },
+  { value: 'Caveat, Segoe Script, cursive', label: 'Caveat (handwritten)' },
+  { value: 'Dancing Script, cursive', label: 'Dancing Script' },
+  { value: 'Patrick Hand, cursive', label: 'Patrick Hand' },
+  { value: 'Courier Prime, Courier New, monospace', label: 'Courier Prime (typewriter)' },
 ];
 export const NOTE_EDITOR_FONT_SIZES = [
   '8px', '9px', '10px', '11px', '12px', '14px', '16px', '18px',
   '20px', '22px', '24px', '26px', '28px', '36px', '48px', '72px',
 ];
+
+export const NOTE_EDITOR_INK_COLORS = [
+  { value: '#3a2a27', label: 'Espresso' },
+  { value: '#c0507a', label: 'Dusty Pink' },
+  { value: '#d9776a', label: 'Peach Coral' },
+  { value: '#d6a22f', label: 'Butter Gold' },
+  { value: '#6f9a58', label: 'Sage Green' },
+  { value: '#4f9a9a', label: 'Soft Teal' },
+  { value: '#6d5bb5', label: 'Lavender Ink' },
+  { value: '#8a8a8a', label: 'Warm Gray' },
+];
+
+export const NOTE_EDITOR_HIGHLIGHT_COLORS = [
+  { value: '#fde3a7', label: 'Butter Cream' },
+  { value: '#fbc4cf', label: 'Blush Pink' },
+  { value: '#cfe8b8', label: 'Sage Mint' },
+  { value: '#c4e4ea', label: 'Morning Mist' },
+  { value: '#dccdf3', label: 'Pastel Lavender' },
+  { value: '#fde1d2', label: 'Soft Peach' },
+];
+
+export const NOTE_EDITOR_ALIGNMENTS = ['left', 'center', 'right'];
+
+export const EMOJI_GROUPS = [
+  {
+    id: 'faces',
+    icon: '😊',
+    label: 'Faces',
+    list: '😊 😄 😁 🥰 😍 🤗 😌 😉 😎 🥳 🤩 😇 🙂 😴 🥱 🤔 😅 😂 🥹 😢 😭 😤 😔 🫶 🙈 😺 🤭'.split(' '),
+  },
+  {
+    id: 'love',
+    icon: '💖',
+    label: 'Hearts',
+    list: '❤️ 🩷 🧡 💛 💚 💙 💜 🤍 💖 💗 💓 💕 💞 💝 💘 ✨ 💫 ⭐ 🌟 🎀 💌 🫧 🌈 ☁️'.split(' '),
+  },
+  {
+    id: 'nature',
+    icon: '🌸',
+    label: 'Nature',
+    list: '🌸 🌷 🌹 🌺 🌼 🌻 💐 🪻 🪷 🌿 🍀 🍃 🍂 🍁 🌱 🌳 🌙 ☀️ 🌤️ ⛅ 🌧️ ❄️ 🦋 🐝 🐞 🐇 🐱 🐶'.split(' '),
+  },
+  {
+    id: 'food',
+    icon: '☕',
+    label: 'Cozy',
+    list: '☕ 🍵 🧋 🍰 🧁 🍪 🍓 🍒 🍑 🍋 🍯 🥐 🍞 🍫 🍩 🥛 🕯️ 🧸 🛋️ 🧶 🧦 🏡 🪟 📖'.split(' '),
+  },
+  {
+    id: 'things',
+    icon: '📝',
+    label: 'Notes',
+    list: '📝 📖 📚 ✏️ 🖊️ 🖋️ 🎨 📷 🎧 🎶 🎬 📌 📎 📅 ⏰ 💡 🔮 🪄 🧚 🏰 🦄 🎁 ✅ 🔖'.split(' '),
+  },
+];
+
+export const EMOJI_CATEGORIES = [
+  {
+    id: 'moods',
+    label: 'Moods',
+    items: [
+      { emoji: '😊', keywords: 'happy smile warm calm' },
+      { emoji: '🥰', keywords: 'love heart happy' },
+      { emoji: '✨', keywords: 'sparkle magic star' },
+      { emoji: '💭', keywords: 'thought dream cloud' },
+      { emoji: '☕', keywords: 'coffee tea cozy morning' },
+      { emoji: '🌙', keywords: 'moon night sleep' },
+      { emoji: '😌', keywords: 'peaceful relaxed' },
+      { emoji: '🥳', keywords: 'celebrate party' },
+    ],
+  },
+  {
+    id: 'journal',
+    label: 'Journal',
+    items: [
+      { emoji: '📝', keywords: 'note write memo' },
+      { emoji: '📖', keywords: 'book read journal' },
+      { emoji: '✒️', keywords: 'pen quill ink write' },
+      { emoji: '📌', keywords: 'pin remember reminder' },
+      { emoji: '🎀', keywords: 'bow ribbon pink' },
+      { emoji: '📷', keywords: 'photo polaroid camera' },
+      { emoji: '💌', keywords: 'letter mail love note' },
+      { emoji: '🗓️', keywords: 'calendar planner schedule' },
+    ],
+  },
+  {
+    id: 'nature',
+    label: 'Nature',
+    items: [
+      { emoji: '🌸', keywords: 'blossom flower pink' },
+      { emoji: '🌷', keywords: 'tulip flower spring' },
+      { emoji: '🌼', keywords: 'daisy flower yellow' },
+      { emoji: '🌿', keywords: 'leaf botanical sage' },
+      { emoji: '☀️', keywords: 'sun morning bright' },
+      { emoji: '☁️', keywords: 'cloud sky soft' },
+      { emoji: '🦋', keywords: 'butterfly flutter' },
+      { emoji: '🍓', keywords: 'berry fruit sweet' },
+    ],
+  },
+  {
+    id: 'symbols',
+    label: 'Symbols',
+    items: [
+      { emoji: '✅', keywords: 'done check task complete' },
+      { emoji: '⭐', keywords: 'star favorite highlight' },
+      { emoji: '🩷', keywords: 'pink heart love' },
+      { emoji: '💜', keywords: 'purple heart magic' },
+      { emoji: '💡', keywords: 'idea lightbulb' },
+      { emoji: '🎯', keywords: 'goal focus target' },
+      { emoji: '🔔', keywords: 'bell alert reminder' },
+      { emoji: '✦', keywords: 'sparkle ornament' },
+    ],
+  },
+];
+
+export function filterEmojis(query = '', categoryId = 'all') {
+  const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  const groups =
+    categoryId === 'all'
+      ? EMOJI_CATEGORIES
+      : EMOJI_CATEGORIES.filter((cat) => cat.id === categoryId);
+
+  const items = [];
+  for (const cat of groups) {
+    for (const entry of cat.items) {
+      if (
+        !needle ||
+        entry.emoji.includes(needle) ||
+        entry.keywords.includes(needle) ||
+        cat.label.toLowerCase().includes(needle)
+      ) {
+        items.push({ ...entry, category: cat.label });
+      }
+    }
+  }
+  return items;
+}
 
 const SAFE_FONT_FAMILIES = new Map(
   NOTE_EDITOR_FONT_FAMILIES.flatMap(({ value }) => [
@@ -99,13 +248,46 @@ const SAFE_FONT_FAMILIES = new Map(
     [value.split(',')[0].trim().toLowerCase(), value],
   ])
 );
+SAFE_FONT_FAMILIES.set('inter variable, system-ui, sans-serif', 'Inter, system-ui, sans-serif');
+SAFE_FONT_FAMILIES.set('inter variable', 'Inter, system-ui, sans-serif');
+
 const SAFE_FONT_SIZES = new Set([
   ...NOTE_EDITOR_FONT_SIZES,
   // Keep prior editor sizes accepted so previously saved notes retain styling.
   ...Object.values(FONT_SIZE_BY_LEGACY_LEVEL),
 ]);
 
-function sanitizeInlineFontStyle(rawStyle) {
+const SAFE_INK_COLORS = new Set([
+  ...NOTE_EDITOR_INK_COLORS.map((item) => item.value),
+  '#3b2a27',
+  '#624d47',
+  '#6d5953',
+  '#b88424',
+  '#5e8750',
+  '#d6a22f',
+  '#6f9a58',
+  '#8a8a8a',
+]);
+
+const SAFE_HIGHLIGHT_COLORS = new Set(
+  NOTE_EDITOR_HIGHLIGHT_COLORS.map((item) => item.value)
+);
+
+function normalizeColorValue(rawValue) {
+  if (typeof rawValue !== 'string') return '';
+  const trimmed = rawValue.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+
+  const rgbMatch = trimmed.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/);
+  if (!rgbMatch) return '';
+
+  const channels = rgbMatch.slice(1).map((n) => Number.parseInt(n, 10));
+  if (channels.some((n) => n < 0 || n > 255)) return '';
+
+  return `#${channels.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function sanitizeInlineSpanStyle(rawStyle) {
   if (typeof rawStyle !== 'string') return '';
 
   const allowed = new Map();
@@ -117,17 +299,41 @@ function sanitizeInlineFontStyle(rawStyle) {
     const value = declaration.slice(separator + 1).trim();
     if (property === 'font-family') {
       const normalized = value
-        .replace(/^(['"])(.*)\1$/, '$2')
+        .replace(/['"]/g, '')
         .replace(/\s+/g, ' ')
         .toLowerCase();
       const safeFamily = SAFE_FONT_FAMILIES.get(normalized);
       if (safeFamily) allowed.set('font-family', safeFamily);
     } else if (property === 'font-size' && SAFE_FONT_SIZES.has(value)) {
       allowed.set('font-size', value);
+    } else if (property === 'color') {
+      const normalizedColor = normalizeColorValue(value);
+      if (SAFE_INK_COLORS.has(normalizedColor)) {
+        allowed.set('color', normalizedColor);
+      }
+    } else if (property === 'background-color') {
+      const normalizedHighlight = normalizeColorValue(value);
+      if (SAFE_HIGHLIGHT_COLORS.has(normalizedHighlight)) {
+        allowed.set('background-color', normalizedHighlight);
+      }
     }
   }
 
   return [...allowed].map(([property, value]) => `${property}: ${value}`).join('; ');
+}
+
+function sanitizeBlockStyle(rawStyle) {
+  if (typeof rawStyle !== 'string') return '';
+  for (const declaration of rawStyle.split(';')) {
+    const separator = declaration.indexOf(':');
+    if (separator < 0) continue;
+    const property = declaration.slice(0, separator).trim().toLowerCase();
+    const value = declaration.slice(separator + 1).trim().toLowerCase();
+    if (property === 'text-align' && NOTE_EDITOR_ALIGNMENTS.includes(value)) {
+      return `text-align: ${value}`;
+    }
+  }
+  return '';
 }
 
 function escapeHtmlText(value) {
@@ -361,13 +567,21 @@ function serializeNode(node, mode) {
 
   if (rawTag === 'font') {
     const styles = [];
-    const face = sanitizeInlineFontStyle(`font-family: ${node.attrs?.face || ''}`);
+    const face = sanitizeInlineSpanStyle(`font-family: ${node.attrs?.face || ''}`);
     const size = FONT_SIZE_BY_LEGACY_LEVEL[node.attrs?.size || ''];
     if (face) styles.push(face);
     if (size) styles.push(`font-size: ${size}`);
     const inner = serializeTreeForMode(node.children, { mode });
     return styles.length
       ? `<span style="${escapeHtmlAttr(styles.join('; '))}">${inner}</span>`
+      : inner;
+  }
+
+  if (rawTag === 'mark') {
+    const inner = serializeTreeForMode(node.children, { mode });
+    const safeStyle = sanitizeInlineSpanStyle(node.attrs?.style || '');
+    return safeStyle
+      ? `<span style="${escapeHtmlAttr(safeStyle)}">${inner}</span>`
       : inner;
   }
 
@@ -388,7 +602,7 @@ function serializeNode(node, mode) {
 
   if (rawTag === 'span') {
     const inner = serializeTreeForMode(node.children, { mode });
-    const safeStyle = sanitizeInlineFontStyle(node.attrs?.style || '');
+    const safeStyle = sanitizeInlineSpanStyle(node.attrs?.style || '');
     return safeStyle
       ? `<span style="${escapeHtmlAttr(safeStyle)}">${inner}</span>`
       : inner;
@@ -446,6 +660,12 @@ function serializeNode(node, mode) {
   }
 
   const inner = serializeTreeForMode(node.children, { mode });
+  if (tag === 'p' || tag === 'h1' || tag === 'h2' || tag === 'h3') {
+    const blockStyle = sanitizeBlockStyle(node.attrs?.style || '');
+    return blockStyle
+      ? `<${tag} style="${escapeHtmlAttr(blockStyle)}">${inner}</${tag}>`
+      : `<${tag}>${inner}</${tag}>`;
+  }
   return `<${tag}>${inner}</${tag}>`;
 }
 

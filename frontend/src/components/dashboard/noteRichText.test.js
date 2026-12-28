@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   cancelNoteDraft,
+  EMOJI_CATEGORIES,
+  filterEmojis,
   isSafeLinkUrl,
+  NOTE_EDITOR_ALIGNMENTS,
   NOTE_EDITOR_FONT_FAMILIES,
   NOTE_EDITOR_FONT_SIZES,
+  NOTE_EDITOR_HIGHLIGHT_COLORS,
+  NOTE_EDITOR_INK_COLORS,
   normalizeSafeLinkUrl,
   prepareHtmlForTipTap,
   prepareHtmlForEditor,
@@ -295,4 +300,56 @@ test('saveExistingNoteDraft updates the existing note ID without creating a dupl
 
   const invalid = validateNoteDraft({ title: '   ', content: '<p>Hi</p>' });
   assert.equal(invalid.ok, false);
+});
+
+test('extended editor ink colors, pastel highlights, alignment, and ZIP writing fonts round-trip safely', () => {
+  const styledHtml =
+    '<h2 style="text-align: center">Journal <span style="font-family: Caveat, Segoe Script, cursive; color: rgb(192, 80, 122); background-color: rgb(253, 227, 167); font-size: 20px">Entry</span></h2><p style="text-align: right"><span style="font-family: Playfair Display, Georgia, serif; color: #5e8750">Evening thoughts</span> ✨</p>';
+
+  const editorHtml = prepareHtmlForTipTap(styledHtml);
+  const savedHtml = serializeTipTapHtml(editorHtml);
+
+  assert.equal(
+    savedHtml,
+    '<h2 style="text-align: center">Journal <span style="font-family: Caveat, Segoe Script, cursive; color: #c0507a; background-color: #fde3a7; font-size: 20px">Entry</span></h2><p style="text-align: right"><span style="font-family: Playfair Display, Georgia, serif; color: #5e8750">Evening thoughts</span> ✨</p>'
+  );
+
+  // Unsupported/arbitrary inline styles and colors must still be stripped cleanly
+  const unsafe =
+    '<p style="text-align: justify; position: fixed"><span style="color: red; background-color: lime; font-family: EvilFont">Test</span></p>';
+  assert.equal(sanitizeRichHtml(unsafe), '<p>Test</p>');
+
+  const fontValues = NOTE_EDITOR_FONT_FAMILIES.map((item) => item.value);
+  for (const zipFont of [
+    'Lora, Georgia, serif',
+    'Cormorant Garamond, Georgia, serif',
+    'Playfair Display, Georgia, serif',
+    'Caveat, Segoe Script, cursive',
+    'Courier Prime, Courier New, monospace',
+  ]) {
+    assert.ok(fontValues.includes(zipFont), `Missing font ${zipFont}`);
+  }
+  assert.ok(NOTE_EDITOR_INK_COLORS.some((item) => item.value === '#c0507a'));
+  assert.ok(NOTE_EDITOR_HIGHLIGHT_COLORS.some((item) => item.value === '#fde3a7'));
+  assert.deepEqual(NOTE_EDITOR_ALIGNMENTS, ['left', 'center', 'right']);
+});
+
+test('emoji catalog filters accurately by keyword and category', () => {
+  assert.deepEqual(
+    EMOJI_CATEGORIES.map((category) => category.id),
+    ['moods', 'journal', 'nature', 'symbols']
+  );
+  const all = filterEmojis('');
+  assert.equal(all.length, 32);
+
+  const sparkleHits = filterEmojis('sparkle');
+  assert.ok(sparkleHits.some((item) => item.emoji === '✨'));
+
+  const natureHits = filterEmojis('tulip', 'nature');
+  assert.deepEqual(
+    natureHits.map((item) => item.emoji),
+    ['🌷']
+  );
+
+  assert.deepEqual(filterEmojis('definitely-no-emoji-match'), []);
 });

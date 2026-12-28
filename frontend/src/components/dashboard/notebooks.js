@@ -3,18 +3,30 @@ import coverPlanner from '../../assets/dashboard/nb-planner.png';
 import coverPersonal from '../../assets/dashboard/nb-personal.png';
 import coverMagical from '../../assets/dashboard/nb-magical.png';
 import {
+  NOTEBOOK_BOOK_THEMES,
+  NOTEBOOK_TAB_COLORS,
   NOTEBOOK_THEME_PALETTES,
+  NOTE_MOODS,
   STARTER_NOTEBOOK_DEFINITIONS,
   buildChecklistHtml,
+  formatFullNoteDate,
+  formatSavedLabel,
+  formatShortNoteDate,
   getContentPreview,
   getDashboardGreeting,
   getFirstName,
   getMatchingNotes,
+  getNoteDateGroupLabel,
   getReadableText,
+  getSpreadIndexForNote,
+  groupAndFilterNotebookNotes,
   hasVisitedDashboard,
+  loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
+  readPolaroidImageFile,
   resolveNoteNotebookId,
+  saveNoteMetaMap,
   saveWorkspaceState,
 } from './notebookHelpers';
 
@@ -35,15 +47,27 @@ export function getAllNotebooks() {
 }
 
 export {
+  NOTEBOOK_BOOK_THEMES,
+  NOTEBOOK_TAB_COLORS,
+  NOTE_MOODS,
   buildChecklistHtml,
+  formatFullNoteDate,
+  formatSavedLabel,
+  formatShortNoteDate,
   getContentPreview,
   getDashboardGreeting,
   getFirstName,
   getMatchingNotes,
+  getNoteDateGroupLabel,
   getReadableText,
+  getSpreadIndexForNote,
+  groupAndFilterNotebookNotes,
   hasVisitedDashboard,
+  loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
+  readPolaroidImageFile,
   resolveNoteNotebookId,
+  saveNoteMetaMap,
   saveWorkspaceState,
 };

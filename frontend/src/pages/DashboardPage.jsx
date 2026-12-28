@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
 import {
   createNote,
@@ -27,9 +27,50 @@ import { DashboardModals } from '../components/dashboard/DashboardModals';
 import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
 import { removeDeletedNote } from '../components/dashboard/noteDeletion';
+import plateTopL from '../assets/dashboard/plate-top-L.jpg';
+import plateTopM from '../assets/dashboard/plate-top-M.jpg';
+import plateTopR from '../assets/dashboard/plate-top-R.jpg';
+import plateBodyL from '../assets/dashboard/plate-body-L.jpg';
+import plateBodyM from '../assets/dashboard/plate-body-M.jpg';
+import plateBodyR from '../assets/dashboard/plate-body-R.jpg';
 import './DashboardPage.css';
 
 const NoteEditorView = lazy(() => import('../components/dashboard/NoteEditorView'));
+const HEADER_SCALE = 0.9;
+
+function useStretch(pageRef) {
+  useLayoutEffect(() => {
+    const el = pageRef.current;
+    if (!el) return undefined;
+
+    const apply = () => {
+      const w = el.clientWidth;
+      const h = window.innerHeight;
+      const ss = Math.min(w / 1672, h / 941);
+      const mainW = w - 305 * ss;
+      const ux = mainW / 1367;
+      const uy = h / (679 + 236 * HEADER_SCALE);
+      const u = Math.min(ux, uy);
+      const e = ux > uy ? Math.min(1, (mainW / u - 1367) / 400) : 0;
+      const k = ux > uy ? 1 : Math.min(1.4, Math.max(1, (h - 236 * HEADER_SCALE * u) / (679 * u)));
+      el.style.setProperty('--u', `${u}px`);
+      el.style.setProperty('--e', String(e));
+      el.style.setProperty('--k', String(k));
+    };
+
+    apply();
+    window.addEventListener('resize', apply);
+    let observer;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(apply);
+      observer.observe(el);
+    }
+    return () => {
+      window.removeEventListener('resize', apply);
+      observer?.disconnect();
+    };
+  }, [pageRef]);
+}
 
 export function DashboardPage({ onNavigate }) {
   const { user, logout } = useAuth();
@@ -108,7 +149,10 @@ export function DashboardPage({ onNavigate }) {
   }
   const [activeNav, setActiveNav] = useState('home'); // 'home' | 'notebooks' | 'profile'
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
+  const [notebookFromRect, setNotebookFromRect] = useState(null);
+  const [notebookCreateMode, setNotebookCreateMode] = useState(null);
   const [editingNoteId, setEditingNoteId] = useState(null);
+  const [focusedNoteId, setFocusedNoteId] = useState(null);
   const [isCreatingNote, setIsCreatingNote] = useState(false);
   const [openingNotebookId, setOpeningNotebookId] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -129,9 +173,12 @@ export function DashboardPage({ onNavigate }) {
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
   const [modalError, setModalError] = useState('');
 
+  const pageRef = useRef(null);
   const notesRequestVersion = useRef(0);
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
+
+  useStretch(pageRef);
 
   useEffect(() => {
     if (userId) {
@@ -325,27 +372,42 @@ export function DashboardPage({ onNavigate }) {
     [notes, editingNoteId]
   );
 
+  function getShelfCardRect(notebookId) {
+    if (typeof document === 'undefined') return null;
+    const el = document.querySelector(`[data-nb="${notebookId}"]`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+
   function openNoteComposer(preferredNotebookId) {
     const notebookId = preferredNotebookId || selectedNotebookId || 'notes';
     setTargetNotebookId(notebookId);
+    setNotebookFromRect(selectedNotebookId ? null : getShelfCardRect(notebookId));
+    setNotebookCreateMode('note');
     setSelectedNotebookId(notebookId);
+    setFocusedNoteId(null);
     setActiveNav('notebooks');
     setEditingNoteId(null);
-    setIsCreatingNote(true);
+    setIsCreatingNote(false);
     setNoteTitle('');
     setModalError('');
     setActiveModal(null);
   }
 
   function openChecklistComposer(preferredNotebookId) {
-    setTargetNotebookId(preferredNotebookId || selectedNotebookId || 'planner');
+    const notebookId = preferredNotebookId || selectedNotebookId || 'planner';
+    setTargetNotebookId(notebookId);
+    setNotebookFromRect(selectedNotebookId ? null : getShelfCardRect(notebookId));
+    setNotebookCreateMode('checklist');
+    setSelectedNotebookId(notebookId);
+    setFocusedNoteId(null);
+    setActiveNav('notebooks');
+    setEditingNoteId(null);
+    setIsCreatingNote(false);
     setNoteTitle('');
-    setChecklistItems([
-      { id: Date.now(), text: '', done: false },
-      { id: Date.now() + 1, text: '', done: false },
-    ]);
     setModalError('');
-    setActiveModal('checklist');
+    setActiveModal(null);
   }
 
   function closeModal() {
@@ -375,6 +437,7 @@ export function DashboardPage({ onNavigate }) {
         },
       }));
       setSelectedNotebookId(targetNotebookId || 'notes');
+      setFocusedNoteId(data.note.id);
       setIsCreatingNote(false);
       setActiveModal(null);
       setNoteTitle('');
@@ -453,6 +516,7 @@ export function DashboardPage({ onNavigate }) {
 
   async function handleSaveEditedNote(noteId, updates) {
     await handleUpdateNote(noteId, updates);
+    setFocusedNoteId(noteId);
     setEditingNoteId(null);
   }
 
@@ -502,33 +566,49 @@ export function DashboardPage({ onNavigate }) {
     }
   }
 
-  function handleOpenNotebook(notebookId) {
-    if (openingNotebookId) {
-      return;
+  async function handleCreateNotebookPage(notebookId, payload) {
+    try {
+      const data = await createNote(payload);
+      notesRequestVersion.current += 1;
+      setNotes((current) => [data.note, ...current]);
+      setNotesError('');
+      setIsLoadingNotes(false);
+      setWorkspaceState((prev) => ({
+        ...prev,
+        noteNotebookMap: {
+          ...prev.noteNotebookMap,
+          [String(data.note.id)]: notebookId || 'notes',
+        },
+      }));
+      return data.note;
+    } catch (error) {
+      throw new Error(
+        getApiErrorMessage(error, 'Unable to create your note right now.'),
+        { cause: error }
+      );
     }
+  }
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const isMobileViewport =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(max-width: 680px)').matches;
-
-    const animationDurationMs = prefersReducedMotion
-      ? 60
-      : isMobileViewport
-        ? 360
-        : 540;
-
-    setOpeningNotebookId(notebookId);
-    openTimerRef.current = window.setTimeout(() => {
+  function handleOpenNotebook(notebookId, cardRect = null) {
+    if (openTimerRef.current) {
+      window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
-      setOpeningNotebookId(null);
-      setSelectedNotebookId(notebookId);
-      setActiveNav('notebooks');
-    }, animationDurationMs);
+    }
+    const sourceRect = cardRect
+      ? {
+          left: cardRect.left,
+          top: cardRect.top,
+          width: cardRect.width,
+          height: cardRect.height,
+        }
+      : getShelfCardRect(notebookId);
+
+    setOpeningNotebookId(null);
+    setNotebookFromRect(sourceRect);
+    setNotebookCreateMode(null);
+    setFocusedNoteId(null);
+    setSelectedNotebookId(notebookId);
+    setActiveNav('notebooks');
   }
 
   function selectSidebarDestination(destination) {
@@ -539,6 +619,7 @@ export function DashboardPage({ onNavigate }) {
     }
     setActiveNav(destination);
     setEditingNoteId(null);
+    setFocusedNoteId(null);
     setIsCreatingNote(false);
     setIsDrawerOpen(false);
     setOpenMenu(null);
@@ -559,8 +640,20 @@ export function DashboardPage({ onNavigate }) {
       })
     : 'Active member';
 
+  const isDetailOrProfile = activeNav === 'profile';
+  const isSearchingHome = !isDetailOrProfile && !selectedNotebook && Boolean(normalizedQuery);
+  const stageClass = isDetailOrProfile
+    ? 'is-detail-view'
+    : isSearchingHome
+      ? 'is-home-searching'
+      : 'is-home-desktop';
+
   return (
-    <div className="dashboard-scrapbook">
+    <div
+      ref={pageRef}
+      className="dashboard-scrapbook"
+      style={{ '--f': HEADER_SCALE }}
+    >
       <DashboardSidebar
         isDrawerOpen={isDrawerOpen}
         setIsDrawerOpen={setIsDrawerOpen}
@@ -570,12 +663,23 @@ export function DashboardPage({ onNavigate }) {
         selectSidebarDestination={selectSidebarDestination}
       />
 
-      <main className={`dashboard-main ${selectedNotebook ? 'is-detail-view' : ''}`}>
-        <div
-          className={`dashboard-plate-stage ${
-            selectedNotebook ? 'is-detail-view' : ''
-          }`}
-        >
+      <main className={`dashboard-main ${stageClass}`}>
+        <div className={`dashboard-plate-stage ${stageClass}`}>
+          {!isDetailOrProfile && (
+            <div className="plate-layers" aria-hidden="true">
+              <img className="plate-slice pTop pL" src={plateTopL} alt="" draggable="false" />
+              <img className="plate-slice pTop pM" src={plateTopM} alt="" draggable="false" />
+              <img className="plate-slice pTop pR" src={plateTopR} alt="" draggable="false" />
+              {!normalizedQuery && (
+                <>
+                  <img className="plate-slice pBody pL" src={plateBodyL} alt="" draggable="false" />
+                  <img className="plate-slice pBody pM" src={plateBodyM} alt="" draggable="false" />
+                  <img className="plate-slice pBody pR" src={plateBodyR} alt="" draggable="false" />
+                </>
+              )}
+            </div>
+          )}
+
           <DashboardHeader
             greetingText={greetingText}
             avatarInitial={avatarInitial}
@@ -595,6 +699,7 @@ export function DashboardPage({ onNavigate }) {
             isLoggingOut={isLoggingOut}
             isDrawerOpen={isDrawerOpen}
             setIsDrawerOpen={setIsDrawerOpen}
+            showBanner={!isDetailOrProfile}
           />
 
           <div className="dashboard-content-container">
@@ -686,21 +791,6 @@ export function DashboardPage({ onNavigate }) {
                 onSave={handleSaveEditedNote}
               />
             </Suspense>
-          ) : selectedNotebook ? (
-            <NotebookDetailView
-              notebook={selectedNotebook}
-              notes={notesByNotebook.get(selectedNotebook.id) || []}
-              isLoadingNotes={isLoadingNotes}
-              onBack={() => {
-                setEditingNoteId(null);
-                setSelectedNotebookId(null);
-                setActiveNav('home');
-              }}
-              onOpenNewNote={openNoteComposer}
-              onOpenNewChecklist={openChecklistComposer}
-              onEditNote={(note) => setEditingNoteId(note.id)}
-              onDeleteNote={handleDeleteNote}
-            />
           ) : (
             <>
               <DashboardSearch
@@ -717,8 +807,11 @@ export function DashboardPage({ onNavigate }) {
                 matchingNotes={matchingNotes}
                 notesError={notesError}
                 isLoadingNotes={isLoadingNotes}
-                onSelectNote={(notebookId) => {
+                onSelectNote={(notebookId, noteId = null) => {
+                  setNotebookFromRect(getShelfCardRect(notebookId));
+                  setNotebookCreateMode(null);
                   setSelectedNotebookId(notebookId);
+                  setFocusedNoteId(noteId);
                   setActiveNav('notebooks');
                 }}
               />
@@ -745,6 +838,47 @@ export function DashboardPage({ onNavigate }) {
           </div>
         </div>
       </main>
+
+      {selectedNotebook && !isCreatingNote && !editingNote && (
+        <NotebookDetailView
+          key={selectedNotebook.id}
+          userId={userId}
+          user={user}
+          avatarInitial={avatarInitial}
+          allNotes={notes}
+          notebook={selectedNotebook}
+          notes={notesByNotebook.get(selectedNotebook.id) || []}
+          fromRect={notebookFromRect}
+          initialCreateMode={notebookCreateMode}
+          focusNoteId={focusedNoteId}
+          isLoadingNotes={isLoadingNotes}
+          openMenu={openMenu}
+          setOpenMenu={setOpenMenu}
+          onLogout={handleLogout}
+          isLoggingOut={isLoggingOut}
+          onNavigate={onNavigate}
+          onSelectSidebar={selectSidebarDestination}
+          onOpenProfile={() => {
+            setSelectedNotebookId(null);
+            setNotebookFromRect(null);
+            setNotebookCreateMode(null);
+            setFocusedNoteId(null);
+            setOpenMenu(null);
+            setActiveNav('profile');
+          }}
+          onClosed={() => {
+            setEditingNoteId(null);
+            setFocusedNoteId(null);
+            setNotebookFromRect(null);
+            setNotebookCreateMode(null);
+            setSelectedNotebookId(null);
+            setActiveNav('home');
+          }}
+          onCreateNote={handleCreateNotebookPage}
+          onUpdateNote={handleUpdateNote}
+          onDeleteNote={handleDeleteNote}
+        />
+      )}
 
       <DashboardModals
         activeModal={activeModal}

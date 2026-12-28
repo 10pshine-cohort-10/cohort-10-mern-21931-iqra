@@ -1,389 +1,998 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  ArrowLeftIcon,
-  ChecklistIcon,
-  EditIcon,
-  NotePageIcon,
-  PlusIcon,
-  TrashIcon,
-} from './DashboardIcons';
-import { getContentPreview } from './notebooks';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { DashboardSidebar } from './DashboardSidebar';
+import { DashboardUtilityControls } from './DashboardHeader';
+import { NotebookNotesList } from './NotebookNotesList';
+import { NotebookBookPage } from './NotebookBookPage';
+import { NotebookThemeArt } from './NotebookDecor';
+import { NotebookMagic } from './NotebookMagic';
+import { NoteRichToolbar } from './NoteRichToolbar';
+import { PlusIcon } from './DashboardIcons';
 import { runDeleteOnce } from './noteDeletion';
+import {
+  NOTEBOOK_BOOK_THEMES,
+  NOTEBOOK_TAB_COLORS,
+  NOTE_MOODS,
+  formatSavedLabel,
+  getSpreadIndexForNote,
+  loadNoteMetaMap,
+  saveNoteMetaMap,
+} from './notebooks';
+import paperTexture from '../../assets/dashboard/plate-body-M.jpg';
+import bookStyles from './NotebookBook.module.css';
+import styles from './NotebookDetailView.module.css';
 
-function formatNoteDate(dateValue) {
-  if (!dateValue) return '';
-  const date = new Date(dateValue);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
+const BOOK_DOUBLE = { w: 1100, h: 700 };
+const BOOK_SINGLE = { w: 640, h: 700 };
+const COMPACT_BREAKPOINT = 900;
+const RING_COUNT = 15;
+const TAB_COUNT = 7;
+const EASE = 'cubic-bezier(0.3, 0.7, 0.2, 1)';
+const BLANK_CHECKLIST_HTML = '<ul><li>☐ </li></ul>';
+
+const rectOf = (el) => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+};
+const rightHalf = (r, single) =>
+  single
+    ? r
+    : { left: r.left + r.width / 2, top: r.top, width: r.width / 2, height: r.height };
+const place = (el, r) =>
+  Object.assign(el.style, {
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
   });
+const xf = (a, base) =>
+  `translate(${a.left - base.left}px, ${a.top - base.top}px) scale(${a.width / base.width}, ${a.height / base.height})`;
+
+function GhostPage({ look, onNew, label }) {
+  return (
+    <div
+      className={`${bookStyles.paper} ${
+        look === 'left' ? bookStyles.pl : bookStyles.pr
+      } ${bookStyles.ghost}`}
+      data-rule="lines"
+    >
+      <button type="button" className={bookStyles.ghostBtn} onClick={onNew}>
+        <svg
+          viewBox="0 0 24 24"
+          width="26"
+          height="26"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        <span>{label}</span>
+      </button>
+    </div>
+  );
 }
 
+/**
+ * Full-screen open spiral notebook layer matching Claude's NotebookView.jsx & Book.jsx.
+ *  - open: cover flies from the clicked shelf card (780ms) -> lands -> swings open (1.1s) with left-half clip-path reveal + sparkle burst
+ *  - pages: 2 real editable TipTap pages side by side on desktop (1 on mobile), turning leaf animation (800ms) between spreads
+ *  - close: left half folds away -> cover shuts (1.1s) -> flies back to shelf card (720ms)
+ *  - per-page mood, pinned, favorite & Polaroid photo persist per-user in localStorage (zero DB schema changes).
+ */
 export function NotebookDetailView({
+  userId,
+  user,
+  avatarInitial,
+  allNotes,
   notebook,
   notes,
   isLoadingNotes,
+  fromRect = null,
+  initialCreateMode = null,
+  focusNoteId = null,
+  openMenu,
+  setOpenMenu,
+  onLogout,
+  isLoggingOut,
+  onNavigate,
+  onSelectSidebar,
+  onOpenProfile,
   onBack,
-  onOpenNewNote,
-  onOpenNewChecklist,
-  onEditNote,
+  onClosed,
+  onCreateNote,
+  onUpdateNote,
   onDeleteNote,
 }) {
-  const [deletingNoteId, setDeletingNoteId] = useState(null);
+  const theme = NOTEBOOK_BOOK_THEMES[notebook.id] || NOTEBOOK_BOOK_THEMES.notes;
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT
+  );
+  const single = compact;
+  const unit = single ? 1 : 2;
+
+  const [draftNotes, setDraftNotes] = useState([]);
+  const [noteMetaMap, setNoteMetaMap] = useState(() => loadNoteMetaMap(userId));
+
+  useEffect(() => {
+    saveNoteMetaMap(userId, noteMetaMap);
+  }, [userId, noteMetaMap]);
+
+  // Merge per-user metadata (mood, pinned, fav, photo) onto backend notes.
+  // Sorted oldest -> newest (matching Claude's useNotes.js) so a notebook reads like a diary and new pages stay at the end.
+  const visibleNotes = useMemo(() => {
+    const sortedSaved = [...notes].sort((a, b) => {
+      const ta = new Date(a.createdAt || a.updatedAt || 0).getTime() || 0;
+      const tb = new Date(b.createdAt || b.updatedAt || 0).getTime() || 0;
+      return ta - tb;
+    });
+    const base = [...sortedSaved, ...draftNotes];
+    return base.map((item) => {
+      const meta = noteMetaMap[String(item.id)] || {};
+      return {
+        ...item,
+        mood: meta.mood ?? item.mood ?? 'calm',
+        pinned: meta.pinned !== undefined ? meta.pinned : Boolean(item.pinned),
+        fav: meta.fav !== undefined ? meta.fav : Boolean(item.fav),
+        photo: meta.photo !== undefined ? meta.photo : item.photo || null,
+      };
+    });
+  }, [notes, draftNotes, noteMetaMap]);
+
+  const maxSpread = Math.max(0, Math.ceil(visibleNotes.length / unit) - 1);
+  const [spread, setSpread] = useState(() =>
+    focusNoteId
+      ? getSpreadIndexForNote(visibleNotes, focusNoteId, unit)
+      : Math.max(0, Math.ceil(visibleNotes.length / unit) - 1)
+  );
+  const currentSpread = Math.min(spread, maxSpread);
+  const leftNote = visibleNotes[unit * currentSpread] || null;
+  const rightNote = single ? null : visibleNotes[2 * currentSpread + 1] || null;
+
+  const [bgVisible, setBgVisible] = useState(false);
+  const [uiVisible, setUiVisible] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [leftHidden, setLeftHidden] = useState(true);
+  const [opened, setOpened] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [flying, setFlying] = useState(() => (fromRect ? 'in' : null));
+  const [leaf, setLeaf] = useState(null);
+  const [scale, setScale] = useState(0.72);
+  const [listOpen, setListOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1400
+  );
+  const [activeEditor, setActiveEditor] = useState(null);
+  const [activeId, setActiveId] = useState(focusNoteId || null);
+  const [focusId, setFocusId] = useState(null);
+  const [freshId, setFreshId] = useState(null);
+  const [savedAt, setSavedAt] = useState(() => Date.now());
+  const [dirtyMap, setDirtyMap] = useState({});
+  const [, setClockTick] = useState(0);
+
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingNoteId, setDeletingNoteId] = useState(null);
   const [deleteError, setDeleteError] = useState('');
+
+  const stageRef = useRef(null);
+  const bookRef = useRef(null);
+  const flyerRef = useRef(null);
+  const magicRef = useRef(null);
+  const busyRef = useRef(false);
+  const leafKeyRef = useRef(0);
+  const createdInitialRef = useRef(false);
+  const prevSingleRef = useRef(single);
   const deleteInFlightRef = useRef(false);
   const deleteTriggerRef = useRef(null);
-  const backButtonRef = useRef(null);
-  const detailViewRef = useRef(null);
-  const deleteDialogRef = useRef(null);
-  const deleteCancelButtonRef = useRef(null);
+  const deleteCancelRef = useRef(null);
 
-  async function handleDelete(noteId) {
-    if (deleteInFlightRef.current) return;
-    setDeletingNoteId(noteId);
-    setDeleteError('');
+  const dims = single ? BOOK_SINGLE : BOOK_DOUBLE;
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    try {
-      const didDelete = await runDeleteOnce(deleteInFlightRef, () =>
-        onDeleteNote(noteId)
-      );
-      if (!didDelete) return;
-      setDeleteTarget(null);
-      requestAnimationFrame(() => {
-        if (deleteTriggerRef.current?.isConnected) {
-          deleteTriggerRef.current.focus({ preventScroll: true });
-        } else {
-          backButtonRef.current?.focus({ preventScroll: true });
-        }
-      });
-    } catch (error) {
-      setDeleteError(error.message || 'Unable to delete this note right now.');
-    } finally {
-      setDeletingNoteId(null);
+  const burst = useCallback((count) => {
+    const r = bookRef.current?.getBoundingClientRect();
+    if (r) {
+      magicRef.current?.burst(r.left + r.width / 2, r.top + r.height / 2, count);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => setCompact(window.innerWidth < COMPACT_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (prevSingleRef.current === single) return;
+    setSpread((sp) => (single ? sp * 2 : Math.floor(sp / 2)));
+    prevSingleRef.current = single;
+    setActiveEditor(null);
+  }, [single]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setClockTick((n) => n + 1), 15000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  // Scale fixed 1100x700 (or 640x700) open book to fit stage cleanly
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return undefined;
+
+    const fit = () => {
+      const next = Math.max(
+        0.25,
+        Math.min(
+          (el.clientWidth - 28) / (dims.w + (single ? 8 : 28)),
+          (el.clientHeight - 10) / dims.h,
+          1.25
+        )
+      );
+      setScale(next);
+    };
+
+    fit();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(fit);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [listOpen, dims.w, dims.h, single]);
+
+  // Exact Claude opening sequence timings (NotebookView.jsx lines 128-150)
+  useEffect(() => {
+    const timers = [];
+    const at = (ms, fn) => timers.push(window.setTimeout(fn, ms));
+    const reduced = prefersReducedMotion();
+    let anim;
+
+    const raf = window.requestAnimationFrame(() => {
+      setBgVisible(true);
+      if (reduced) {
+        setUiVisible(true);
+        setFlying(null);
+        setShown(true);
+        setLeftHidden(false);
+        setLeaf(null);
+        setOpened(true);
+        return;
+      }
+
+      at(120, () => setUiVisible(true));
+      const flip = () => {
+        setFlying(null);
+        setShown(true);
+        setLeaf({ kind: 'cover', run: 'open', key: ++leafKeyRef.current });
+        at(520, () => setLeftHidden(false));
+        at(560, () => burst(40));
+        at(1150, () => {
+          setLeaf(null);
+          setOpened(true);
+        });
+      };
+
+      if (fromRect && flyerRef.current && bookRef.current) {
+        const base = rightHalf(rectOf(bookRef.current), single);
+        place(flyerRef.current, base);
+        anim = flyerRef.current.animate(
+          [{ transform: xf(fromRect, base) }, { transform: 'none' }],
+          { duration: 780, easing: EASE, fill: 'both' }
+        );
+        anim.onfinish = flip;
+        at(1500, () => {
+          if (!anim || anim.playState !== 'finished') flip();
+        });
+      } else {
+        at(350, flip);
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      timers.forEach((id) => window.clearTimeout(id));
+      if (anim) {
+        anim.onfinish = null;
+        anim.cancel();
+      }
+    };
+  }, [notebook.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startClose = useCallback(() => {
+    if (leaving) return;
+    setLeaving(true);
+  }, [leaving]);
+
+  // Exact Claude closing sequence timings (NotebookView.jsx lines 153-179)
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const timers = [];
+    const at = (ms, fn) => timers.push(window.setTimeout(fn, ms));
+    const finish = () => {
+      if (typeof onClosed === 'function') onClosed();
+      else onBack?.();
+    };
+
+    const raf = window.requestAnimationFrame(() => {
+      if (prefersReducedMotion()) {
+        setBgVisible(false);
+        setUiVisible(false);
+        at(40, finish);
+        return;
+      }
+
+      busyRef.current = true;
+      setActiveEditor(null);
+      setDeleteTarget(null);
+      setLeftHidden(true);
+      setLeaf({ kind: 'cover', run: 'close', key: ++leafKeyRef.current });
+
+      at(1080, () => setShown(false));
+      at(1160, () => {
+        const dest = document.querySelector(`[data-nb="${notebook.id}"]`);
+        const targetRect = dest ? rectOf(dest) : fromRect;
+        setLeaf(null);
+        if (!targetRect || !bookRef.current) {
+          setBgVisible(false);
+          setUiVisible(false);
+          at(450, finish);
+          return;
+        }
+        setFlying('out');
+        window.requestAnimationFrame(() => {
+          if (!flyerRef.current || !bookRef.current) return;
+          const base = rightHalf(rectOf(bookRef.current), single);
+          place(flyerRef.current, base);
+          flyerRef.current.animate(
+            [{ transform: 'none' }, { transform: xf(targetRect, base) }],
+            { duration: 720, easing: EASE, fill: 'both' }
+          );
+        });
+        at(560, () => {
+          setBgVisible(false);
+          setUiVisible(false);
+        });
+        at(1150, finish);
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Exact Claude page turn timings (340ms swap, 820ms unlock).
+  // Do NOT clamp `target` against stale `maxSpread` so adding a new page always flips onto its new spread!
+  const goSpread = useCallback(
+    (target, after) => {
+      if (busyRef.current || target < 0 || target === currentSpread) {
+        after?.();
+        return;
+      }
+      if (prefersReducedMotion()) {
+        setSpread(target);
+        setActiveEditor(null);
+        after?.();
+        return;
+      }
+      busyRef.current = true;
+      const fwd = target > currentSpread;
+      setLeaf({
+        kind: single || fwd ? 'turnF' : 'turnB',
+        run: single && !fwd ? 'back' : 'go',
+        key: ++leafKeyRef.current,
+      });
+      window.setTimeout(() => {
+        setSpread(target);
+        setActiveEditor(null);
+      }, 340);
+      window.setTimeout(() => {
+        setLeaf(null);
+        busyRef.current = false;
+        after?.();
+      }, 820);
+    },
+    [currentSpread, single]
+  );
+
+  const addDraftPage = useCallback(
+    (kind = 'note') => {
+      if (busyRef.current) return;
+      const draftId = `draft-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const nowIso = new Date().toISOString();
+      const draft = {
+        id: draftId,
+        notebookId: notebook.id,
+        title: kind === 'checklist' ? 'Checklist' : '',
+        content: kind === 'checklist' ? BLANK_CHECKLIST_HTML : '',
+        mood: 'calm',
+        pinned: false,
+        fav: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        isDraft: true,
+      };
+      const nextIndex = visibleNotes.length;
+      const targetSpread = Math.floor(nextIndex / unit);
+
+      setDraftNotes((prev) => [...prev, draft]);
+      setActiveId(draftId);
+      setFocusId(draftId);
+      window.setTimeout(() => setFocusId(null), 1400);
+
+      if (targetSpread !== currentSpread) {
+        goSpread(targetSpread, () => burst(22));
+      } else {
+        setFreshId(draftId);
+        window.setTimeout(() => setFreshId(null), 1000);
+        burst(18);
+      }
+    },
+    [notebook.id, visibleNotes.length, unit, currentSpread, goSpread, burst]
+  );
+
+  // Only create a new page automatically when Dashboard Quick Actions explicitly launched with initialCreateMode.
+  useEffect(() => {
+    if (!opened || createdInitialRef.current || !initialCreateMode) return;
+    createdInitialRef.current = true;
+    addDraftPage(initialCreateMode);
+  }, [opened, initialCreateMode, addDraftPage]);
+
+  const jumpToNote = (noteId, focus = false) => {
+    const idx = visibleNotes.findIndex((n) => String(n.id) === String(noteId));
+    if (idx < 0) return;
+    setActiveId(noteId);
+    if (compact) setListOpen(false);
+    goSpread(Math.floor(idx / unit), () => {
+      if (focus) {
+        setFocusId(noteId);
+        window.setTimeout(() => setFocusId(null), 1400);
+      }
+    });
+  };
+
+  const handleToggleMeta = useCallback(
+    (noteId, key, explicitValue) => {
+      const keyStr = String(noteId);
+      const currentNote = visibleNotes.find((item) => String(item.id) === keyStr);
+      const currentVal = currentNote ? currentNote[key] : undefined;
+      const nextVal = explicitValue !== undefined ? explicitValue : !currentVal;
+
+      setNoteMetaMap((prev) => ({
+        ...prev,
+        [keyStr]: {
+          ...(prev[keyStr] || {}),
+          [key]: nextVal,
+        },
+      }));
+      setSavedAt(Date.now());
+    },
+    [visibleNotes]
+  );
+
+  const handleSavePage = useCallback(
+    async (pageNote, payload) => {
+      if (pageNote.isDraft) {
+        const created = await onCreateNote(notebook.id, payload);
+        const oldKey = String(pageNote.id);
+        const newKey = created?.id !== undefined ? String(created.id) : null;
+        if (newKey) {
+          setNoteMetaMap((prev) => {
+            const migrated = {
+              mood: pageNote.mood || 'calm',
+              pinned: Boolean(pageNote.pinned),
+              fav: Boolean(pageNote.fav),
+              ...(prev[oldKey] || {}),
+            };
+            const next = { ...prev, [newKey]: migrated };
+            delete next[oldKey];
+            return next;
+          });
+          setActiveId(created.id);
+        }
+        setDraftNotes((prev) => prev.filter((item) => item.id !== pageNote.id));
+        setSavedAt(Date.now());
+        burst(14);
+        return;
+      }
+
+      await onUpdateNote(pageNote.id, payload);
+      setSavedAt(Date.now());
+    },
+    [notebook.id, onCreateNote, onUpdateNote, burst]
+  );
+
+  const handleDiscardDraft = useCallback((draftId) => {
+    setDraftNotes((prev) => prev.filter((item) => item.id !== draftId));
+    setDirtyMap((prev) => {
+      const next = { ...prev };
+      delete next[draftId];
+      return next;
+    });
+  }, []);
+
+  const handleDirtyChange = useCallback((noteId, isDirty) => {
+    setDirtyMap((prev) =>
+      Boolean(prev[noteId]) === isDirty ? prev : { ...prev, [noteId]: isDirty }
+    );
+  }, []);
+
+  const requestDelete = useCallback((note, liveTitle, triggerEl) => {
+    if (deleteInFlightRef.current) return;
+    deleteTriggerRef.current = triggerEl || document.activeElement;
+    setDeleteError('');
+    setDeleteTarget({
+      ...note,
+      displayTitle: (liveTitle ?? note.title) || 'Untitled page',
+    });
+  }, []);
 
   const closeDeleteDialog = useCallback(() => {
     if (deleteInFlightRef.current) return;
     setDeleteTarget(null);
     setDeleteError('');
-    requestAnimationFrame(() =>
-      deleteTriggerRef.current?.focus({ preventScroll: true })
-    );
+    const trigger = deleteTriggerRef.current;
+    deleteTriggerRef.current = null;
+    if (trigger && typeof trigger.focus === 'function') {
+      window.requestAnimationFrame(() => trigger.focus());
+    }
   }, []);
 
   useEffect(() => {
-    if (!deleteTarget) return undefined;
-
-    deleteCancelButtonRef.current?.focus();
-
-    function handleDialogKeyDown(event) {
-      if (event.key === 'Escape') {
-        if (!deleteInFlightRef.current) {
-          event.preventDefault();
-          event.stopPropagation();
-          closeDeleteDialog();
-        }
-        return;
-      }
-
-      if (event.key !== 'Tab') return;
-
-      const dialogEl = deleteDialogRef.current;
-      if (!dialogEl) return;
-
-      const focusableButtons = Array.from(
-        dialogEl.querySelectorAll('button:not(:disabled)')
-      );
-
-      if (focusableButtons.length === 0) {
-        event.preventDefault();
-        dialogEl.focus();
-        return;
-      }
-
-      const firstButton = focusableButtons[0];
-      const lastButton = focusableButtons[focusableButtons.length - 1];
-      const activeInsideDialog = dialogEl.contains(document.activeElement);
-
-      if (!activeInsideDialog) {
-        event.preventDefault();
-        (event.shiftKey ? lastButton : firstButton).focus();
-        return;
-      }
-
-      if (event.shiftKey && (document.activeElement === firstButton || document.activeElement === dialogEl)) {
-        event.preventDefault();
-        lastButton.focus();
-      } else if (!event.shiftKey && document.activeElement === lastButton) {
-        event.preventDefault();
-        firstButton.focus();
-      }
+    if (deleteTarget) {
+      window.requestAnimationFrame(() => deleteCancelRef.current?.focus());
     }
-
-    document.addEventListener('keydown', handleDialogKeyDown);
-    return () => document.removeEventListener('keydown', handleDialogKeyDown);
-  }, [deleteTarget, closeDeleteDialog]);
-
-  useEffect(() => {
-    if (!deleteTarget) return undefined;
-
-    const body = document.body;
-    const root = document.documentElement;
-    const main = detailViewRef.current?.closest('.dashboard-main');
-    const previousBodyOverflow = {
-      overflow: body.style.overflow,
-      overflowX: body.style.overflowX,
-      overflowY: body.style.overflowY,
-    };
-    const previousRootOverflow = {
-      overflow: root.style.overflow,
-      overflowX: root.style.overflowX,
-      overflowY: root.style.overflowY,
-    };
-    const previousMainOverflow = main
-      ? {
-          overflow: main.style.overflow,
-          overflowX: main.style.overflowX,
-          overflowY: main.style.overflowY,
-        }
-      : null;
-    const previousWindowScrollX = window.scrollX;
-    const previousWindowScrollY = window.scrollY;
-    const previousMainScrollTop = main?.scrollTop;
-
-    body.style.overflow = 'hidden';
-    root.style.overflow = 'hidden';
-    if (main) main.style.overflow = 'hidden';
-
-    return () => {
-      body.style.overflow = previousBodyOverflow.overflow;
-      body.style.overflowX = previousBodyOverflow.overflowX;
-      body.style.overflowY = previousBodyOverflow.overflowY;
-      root.style.overflow = previousRootOverflow.overflow;
-      root.style.overflowX = previousRootOverflow.overflowX;
-      root.style.overflowY = previousRootOverflow.overflowY;
-      if (main && previousMainOverflow) {
-        main.style.overflow = previousMainOverflow.overflow;
-        main.style.overflowX = previousMainOverflow.overflowX;
-        main.style.overflowY = previousMainOverflow.overflowY;
-      }
-      if (main && previousMainScrollTop !== undefined) {
-        main.scrollTop = previousMainScrollTop;
-      }
-      window.scrollTo(previousWindowScrollX, previousWindowScrollY);
-    };
   }, [deleteTarget]);
 
-  const entryLabel = notes.length === 1 ? '1 note' : `${notes.length} notes`;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    if (deleteTarget.isDraft) {
+      handleDiscardDraft(deleteTarget.id);
+      setDeleteTarget(null);
+      burst(14);
+      return;
+    }
+
+    setDeleteError('');
+    setDeletingNoteId(deleteTarget.id);
+    try {
+      const deleted = await runDeleteOnce(deleteInFlightRef, () =>
+        onDeleteNote(deleteTarget.id)
+      );
+
+      if (deleted) {
+        const deletedId = deleteTarget.id;
+        setDirtyMap((prev) => {
+          const next = { ...prev };
+          delete next[deletedId];
+          return next;
+        });
+        setNoteMetaMap((prev) => {
+          const next = { ...prev };
+          delete next[String(deletedId)];
+          return next;
+        });
+        setActiveEditor(null);
+        setDeleteTarget(null);
+        burst(16);
+      }
+    } catch (error) {
+      setDeleteError(error?.message || 'Unable to delete note right now.');
+    } finally {
+      setDeletingNoteId(null);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || leaving) return;
+      if (deleteTarget) closeDeleteDialog();
+      else startClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [deleteTarget, leaving, closeDeleteDialog, startClose]);
+
+  const liveEditor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
+  const activeNote =
+    visibleNotes.find((n) => String(n.id) === String(activeId)) || rightNote || leftNote;
+  const anyDirty = Object.values(dirtyMap).some(Boolean);
+  const totalNotes = visibleNotes.length;
+  const showList = listOpen && (compact ? totalNotes >= 1 : totalNotes >= 2);
+  const pageLabel = single
+    ? `Page ${currentSpread + 1} of ${Math.max(1, totalNotes)}`
+    : `Pages ${2 * currentSpread + 1}–${2 * currentSpread + 2} of ${Math.max(
+        2,
+        totalNotes + (totalNotes % 2)
+      )}`;
+
+  const cssVars = {
+    '--accent': theme.accent,
+    '--soft': theme.soft,
+    '--ink': theme.ink,
+    '--page': theme.page,
+    '--line': theme.line,
+    '--gutter': theme.gutter,
+    '--font': theme.font,
+    '--fs': single
+      ? notebook.id === 'personal'
+        ? '27px'
+        : '22px'
+      : notebook.id === 'personal'
+        ? '23px'
+        : '18px',
+    '--edge': theme.edge,
+    '--leatherA': theme.leather[0],
+    '--leatherB': theme.leather[1],
+    '--paper': `url(${paperTexture})`,
+  };
+
+  const renderSlot = (note, look, pageNumber, polaroid) =>
+    note ? (
+      <NotebookBookPage
+        key={note.id}
+        note={note}
+        notebookId={notebook.id}
+        theme={theme}
+        look={look}
+        pageNumber={pageNumber}
+        showPolaroid={polaroid}
+        focusOn={String(focusId) === String(note.id)}
+        fresh={String(freshId) === String(note.id)}
+        deletingNoteId={deletingNoteId}
+        onFocusEditor={(ed, id) => {
+          setActiveEditor(ed);
+          setActiveId(id);
+        }}
+        onSavePage={handleSavePage}
+        onToggleMeta={handleToggleMeta}
+        onDiscardDraft={handleDiscardDraft}
+        onDirtyChange={handleDirtyChange}
+        onAskDelete={requestDelete}
+      />
+    ) : (
+      <GhostPage
+        key={`ghost-${look}`}
+        look={look}
+        onNew={() => addDraftPage('note')}
+        label={look === 'left' ? 'Start the first page' : 'Begin a new page'}
+      />
+    );
 
   return (
-    <section
-      ref={detailViewRef}
-      className="notebook-detail-view"
-      aria-labelledby="opened-notebook-title"
-      style={{
-        '--nb-accent': notebook.accent,
-        '--nb-surface': notebook.surface,
-      }}
+    <div
+      className={styles.root}
+      data-bg={bgVisible ? '1' : '0'}
+      data-ui={uiVisible ? '1' : '0'}
+      data-compact={compact ? '1' : '0'}
+      style={cssVars}
     >
-      <header className="notebook-header-bar">
-        <div className="notebook-header-identity">
-          <button
-            ref={backButtonRef}
-            type="button"
-            className="scrapbook-back-btn"
-            onClick={onBack}
-          >
-            <ArrowLeftIcon width={17} height={17} />
-            <span>Back to Dashboard</span>
-          </button>
+      <div className={styles.veil} />
 
-          <div className="notebook-hero-cover-wrap">
-            <img
-              src={notebook.cover}
-              alt=""
-              className="notebook-hero-cover-img"
-            />
-          </div>
+      {!compact && (
+        <DashboardSidebar
+          isDrawerOpen={false}
+          setIsDrawerOpen={() => {}}
+          onNavigate={onNavigate}
+          activeNav="notebooks"
+          selectedNotebook={notebook}
+          selectSidebarDestination={(dest) => {
+            if (dest === 'home' || dest === 'notebooks') startClose();
+            else if (dest === 'profile') onSelectSidebar?.(dest);
+          }}
+        />
+      )}
 
-          <div className="notebook-hero-meta">
-            <div className="notebook-hero-title-row">
-              <h1 id="opened-notebook-title" className="notebook-hero-title">
-                {notebook.name}
-              </h1>
-              <span className="notebook-hero-badge">{entryLabel}</span>
-            </div>
-            <p className="notebook-hero-desc">
-              {notebook.description ||
-                'A quiet notebook for capturing your structured thoughts and drafts.'}
+      {showList && (
+        <NotebookNotesList
+          notebookName={notebook.name}
+          notes={visibleNotes}
+          visibleNoteIds={[leftNote?.id, rightNote?.id].filter(Boolean)}
+          overlay={compact}
+          onClose={() => setListOpen(false)}
+          onJumpToNote={(id) => jumpToNote(id)}
+          onEditNote={(n) => jumpToNote(n.id, true)}
+          onRequestDelete={requestDelete}
+          onCreateNewNote={() => addDraftPage('note')}
+          deletingNoteId={deletingNoteId}
+        />
+      )}
+
+      <section className={styles.content} aria-label={`${notebook.name} notebook`}>
+        <header className={`${styles.top} ${styles.fade}`}>
+          <div className={styles.crumbs}>
+            <button type="button" className={styles.back} onClick={startClose}>
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M19 12H5m6-6-6 6 6 6" />
+              </svg>
+              <span>Back to Notebooks</span>
+            </button>
+            <p>
+              My Notebooks <i>/</i> {notebook.name} <i>/</i>{' '}
+              <b>{activeNote?.title || 'Untitled page'}</b>
             </p>
           </div>
-        </div>
 
-        <div className="notebook-detail-actions">
-          <button
-            type="button"
-            className="scrapbook-pill-btn scrapbook-pill-btn-peach scrapbook-pill-btn-compact"
-            onClick={() => onOpenNewChecklist(notebook.id)}
-          >
-            <ChecklistIcon width={16} height={16} />
-            <span>New Checklist</span>
-          </button>
-          <button
-            type="button"
-            className="scrapbook-pill-btn scrapbook-pill-btn-pink scrapbook-pill-btn-compact"
-            onClick={() => onOpenNewNote(notebook.id)}
-          >
-            <PlusIcon width={16} height={16} />
-            <span>New Note</span>
-          </button>
-        </div>
-      </header>
+          <div className={styles.tools}>
+            {totalNotes >= 1 && (
+              <button
+                type="button"
+                className={styles.round}
+                aria-label={listOpen ? 'Hide pages list' : 'Show pages list'}
+                aria-pressed={listOpen}
+                onClick={() => setListOpen((prev) => !prev)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+                  <path d="M9.5 5v14" />
+                </svg>
+              </button>
+            )}
 
-      {isLoadingNotes ? (
-        <div className="notebook-loading-card" role="status">
-          Opening pages and loading your saved notes…
-        </div>
-      ) : notes.length === 0 ? (
-        <div className="notebook-empty-card">
-          <div className="notebook-empty-illustration" aria-hidden="true">
-            <img
-              src={notebook.cover}
-              alt=""
-              className="notebook-empty-cover-mini"
-            />
-          </div>
-          <h2 className="notebook-empty-title">
-            Your {notebook.name} notebook is waiting
-          </h2>
-          <p className="notebook-empty-copy">
-            No pages have been written here yet. Capture a thought, outline, or
-            checklist to begin.
-          </p>
-          <button
-            type="button"
-            className="scrapbook-pill-btn scrapbook-pill-btn-pink"
-            onClick={() => onOpenNewNote(notebook.id)}
-          >
-            <NotePageIcon width={18} height={18} />
-            <span>Create Your First Note</span>
-          </button>
-        </div>
-      ) : (
-        <div className="notebook-entries-grid">
-          {notes.map((note) => {
-            const dateLabel = formatNoteDate(note.updatedAt || note.createdAt);
-
-            return (
-              <article
-                className="notebook-entry-card is-interactive"
-                key={note.id}
-                onClick={(event) => {
-                  if (event.target.closest('.notebook-entry-controls')) return;
-                  onEditNote(note);
+            <label className={styles.mood}>
+              <span>Mood:</span>
+              <select
+                value={activeNote?.mood || 'calm'}
+                disabled={!activeNote}
+                aria-label="Mood"
+                onChange={(event) => {
+                  if (activeNote) {
+                    handleToggleMeta(activeNote.id, 'mood', event.target.value);
+                  }
                 }}
               >
-                <div className="notebook-entry-header">
-                  <h3
-                    className="notebook-entry-title"
-                    title={note.title || 'Untitled note'}
-                  >
-                    {note.title || 'Untitled note'}
-                  </h3>
-                  <div className="notebook-entry-controls">
-                    <button
-                      type="button"
-                      className="notebook-icon-btn"
-                      onClick={() => onEditNote(note)}
-                      aria-label={`Edit ${note.title}`}
-                    >
-                      <EditIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className="notebook-icon-btn notebook-icon-btn-danger"
-                      onClick={(event) => {
-                        deleteTriggerRef.current = event.currentTarget;
-                        setDeleteError('');
-                        setDeleteTarget(note);
-                      }}
-                      disabled={Boolean(deletingNoteId)}
-                      aria-label={`Delete ${note.title}`}
-                    >
-                      <TrashIcon />
-                    </button>
+                {NOTE_MOODS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.emoji} {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <span
+              className={`${styles.saved} ${anyDirty ? styles.unsavedTag : ''}`}
+              role="status"
+            >
+              {isLoadingNotes
+                ? 'Syncing…'
+                : anyDirty
+                  ? 'Unsaved changes'
+                  : `${formatSavedLabel(savedAt)} ✓`}
+            </span>
+
+            <button
+              type="button"
+              className={styles.newPage}
+              onClick={() => addDraftPage('note')}
+            >
+              <PlusIcon width={16} height={16} />
+              <span>New Page</span>
+            </button>
+
+            <DashboardUtilityControls
+              extraClass={`${styles.utilityWrap} ${styles.hideSm}`}
+              avatarInitial={avatarInitial}
+              user={user}
+              notes={allNotes}
+              isLoadingNotes={isLoadingNotes}
+              openMenu={openMenu}
+              setOpenMenu={setOpenMenu}
+              onOpenNewNote={() => addDraftPage('note')}
+              onOpenProfile={onOpenProfile}
+              onLogout={onLogout}
+              isLoggingOut={isLoggingOut}
+            />
+          </div>
+        </header>
+
+        <div className={`${styles.tool} ${styles.fade}`}>
+          <NoteRichToolbar editor={liveEditor} />
+        </div>
+
+        <div ref={stageRef} className={styles.stage}>
+          <div
+            ref={bookRef}
+            className={styles.fit}
+            style={{ width: dims.w * scale, height: dims.h * scale }}
+          >
+            <div className={styles.scaler} style={{ transform: `scale(${scale})` }}>
+              <div
+                className={bookStyles.book}
+                data-single={single ? '1' : '0'}
+                style={{ width: dims.w, height: dims.h }}
+              >
+                <div
+                  className={bookStyles.spread}
+                  data-shown={shown ? '1' : '0'}
+                  data-left={leftHidden && !single ? '0' : '1'}
+                >
+                  <div className={bookStyles.leather} />
+                  <div className={bookStyles.tabs} aria-hidden="true">
+                    {Array.from({ length: TAB_COUNT }, (_, i) => (
+                      <i
+                        key={i}
+                        style={{
+                          background: NOTEBOOK_TAB_COLORS[i % NOTEBOOK_TAB_COLORS.length],
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <div className={bookStyles.pages}>
+                    {single ? (
+                      renderSlot(leftNote, 'right', currentSpread + 1, true)
+                    ) : (
+                      <>
+                        {renderSlot(leftNote, 'left', 2 * currentSpread + 1, true)}
+                        {renderSlot(rightNote, 'right', 2 * currentSpread + 2, false)}
+                      </>
+                    )}
+                  </div>
+                  <div className={bookStyles.rings} aria-hidden="true">
+                    {Array.from({ length: RING_COUNT }, (_, i) => (
+                      <i key={i} />
+                    ))}
                   </div>
                 </div>
-                <p className="notebook-entry-preview">
-                  {getContentPreview(note.content, 140)}
-                </p>
-                {dateLabel && (
-                  <p className="notebook-entry-meta">Updated {dateLabel}</p>
+
+                {leaf && (
+                  <div
+                    key={leaf.key}
+                    className={`${bookStyles.leaf} ${bookStyles[leaf.kind]}`}
+                    data-run={leaf.run}
+                  >
+                    <div className={`${bookStyles.face} ${bookStyles.front}`}>
+                      {leaf.kind === 'cover' ? (
+                        <img src={notebook.cover} alt="" draggable="false" />
+                      ) : (
+                        <div className={bookStyles.blank} data-rule={theme.rule} />
+                      )}
+                    </div>
+                    <div className={`${bookStyles.face} ${bookStyles.back}`}>
+                      {leaf.kind === 'cover' ? (
+                        <div className={bookStyles.inside}>
+                          <NotebookThemeArt
+                            decor={theme.decor}
+                            className={bookStyles.insideArt}
+                          />
+                        </div>
+                      ) : (
+                        <div className={bookStyles.blank} data-rule={theme.rule} />
+                      )}
+                    </div>
+                  </div>
                 )}
-              </article>
-            );
-          })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer className={`${styles.pager} ${styles.fade}`}>
+          <button
+            type="button"
+            disabled={currentSpread <= 0}
+            aria-label="Previous pages"
+            onClick={() => goSpread(Math.max(0, currentSpread - 1))}
+          >
+            ‹
+          </button>
+          <span>{pageLabel}</span>
+          <button
+            type="button"
+            disabled={currentSpread >= maxSpread}
+            aria-label="Next pages"
+            onClick={() => goSpread(Math.min(maxSpread, currentSpread + 1))}
+          >
+            ›
+          </button>
+        </footer>
+      </section>
+
+      {deleteTarget &&
+        createPortal(
+          <div
+            className={styles.scrim}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) closeDeleteDialog();
+            }}
+          >
+            <div
+              className={styles.dialog}
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="dlg-delete-title"
+              aria-describedby="dlg-delete-desc"
+            >
+              <svg
+                className={styles.dlgIcon}
+                viewBox="0 0 24 24"
+                width="30"
+                height="30"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+              </svg>
+              <h2 id="dlg-delete-title">Do you want to delete this page?</h2>
+              <p id="dlg-delete-desc">
+                “{deleteTarget.displayTitle}” will be removed from {notebook.name}. This
+                can’t be undone.
+              </p>
+              {deleteError && (
+                <p className={styles.dlgErr} role="alert">
+                  {deleteError}
+                </p>
+              )}
+              <div className={styles.dlgBtns}>
+                <button
+                  ref={deleteCancelRef}
+                  type="button"
+                  className={styles.keep}
+                  disabled={Boolean(deletingNoteId)}
+                  onClick={closeDeleteDialog}
+                >
+                  Keep it
+                </button>
+                <button
+                  type="button"
+                  className={styles.del}
+                  disabled={Boolean(deletingNoteId)}
+                  onClick={confirmDelete}
+                >
+                  {deletingNoteId ? 'Deleting…' : 'Yes, delete'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {flying && (
+        <div ref={flyerRef} className={styles.flyer}>
+          <img src={notebook.cover} alt="" draggable="false" />
         </div>
       )}
 
-      {deleteTarget && createPortal(
-        <div
-          className="scrapbook-modal-backdrop scrapbook-modal-backdrop-soft"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) closeDeleteDialog();
-          }}
-        >
-          <div
-            ref={deleteDialogRef}
-            tabIndex={-1}
-            className="scrapbook-modal scrapbook-modal-confirm"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-note-dialog-title"
-            aria-describedby="delete-note-dialog-description"
-          >
-            <div className="scrapbook-modal-header">
-              <h2 id="delete-note-dialog-title" className="scrapbook-modal-title">
-                Delete note?
-              </h2>
-            </div>
-            <p id="delete-note-dialog-description" className="scrapbook-confirm-copy">
-              Permanently delete “{deleteTarget.title || 'Untitled note'}”?
-              This action cannot be undone.
-            </p>
-            {deleteError && (
-              <div className="scrapbook-alert" role="alert">
-                {deleteError}
-              </div>
-            )}
-            <div className="scrapbook-modal-footer">
-              <button
-                ref={deleteCancelButtonRef}
-                type="button"
-                className="scrapbook-back-btn"
-                onClick={closeDeleteDialog}
-                disabled={Boolean(deletingNoteId)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="scrapbook-pill-btn scrapbook-pill-btn-pink scrapbook-pill-btn-compact"
-                onClick={() => handleDelete(deleteTarget.id)}
-                disabled={Boolean(deletingNoteId)}
-              >
-                {deletingNoteId === deleteTarget.id ? 'Deleting…' : 'Delete Note'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-    </section>
+      <NotebookMagic
+        ref={magicRef}
+        petals={0}
+        tone={notebook.id === 'magical' ? 'violet' : 'rose'}
+      />
+    </div>
   );
 }

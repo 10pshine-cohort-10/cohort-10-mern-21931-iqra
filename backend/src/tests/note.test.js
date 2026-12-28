@@ -675,6 +675,32 @@ describe('Notes CRUD API', function () {
       );
       expect(rows[0].content).to.equal(expectedCleanHtml);
     });
+
+    it('preserves allowlisted text colors, highlights, alignments, and ZIP writing fonts while stripping unsafe styles', async function () {
+      const owner = await createAuthenticatedUser('rich-styles');
+      const richInput = [
+        '<h1 style="text-align: center">Journal Entry</h1>',
+        '<p style="text-align: right"><span style="font-family: Caveat, Segoe Script, cursive; font-size: 24px; color: #c0507a; background-color: #fde3a7">Morning reflection</span></p>',
+        '<p style="text-align: left; position: fixed"><span style="color: red; background-color: url(javascript:alert(1)); font-family: EvilFont, sans-serif">Stripped styles</span></p>',
+      ].join('');
+
+      const res = await request(app)
+        .post('/api/notes')
+        .set('Cookie', owner.cookie)
+        .send({ title: 'Rich Styles Test', content: richInput });
+
+      expect(res.status).to.equal(201);
+      const savedContent = res.body.note.content;
+      expect(savedContent).to.include('text-align:center');
+      expect(savedContent).to.include('text-align:right');
+      expect(savedContent).to.include('color:#c0507a');
+      expect(savedContent).to.include('background-color:#fde3a7');
+      expect(savedContent).to.include('Caveat');
+      expect(savedContent).to.not.include('position:fixed');
+      expect(savedContent).to.not.include('color:red');
+      expect(savedContent).to.not.include('javascript:');
+      expect(savedContent).to.not.include('EvilFont');
+    });
   });
 
   describe('SQL Injection, Request Size Limits, & Database Error Handling', function () {

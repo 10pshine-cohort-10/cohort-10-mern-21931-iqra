@@ -1,17 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_THEME_PALETTES,
+  NOTE_MOODS,
   STARTER_NOTEBOOK_DEFINITIONS,
   buildChecklistHtml,
+  formatFullNoteDate,
+  formatSavedLabel,
   getContentPreview,
   getDashboardGreeting,
   getFirstName,
   getMatchingNotes,
+  getSpreadIndexForNote,
+  groupAndFilterNotebookNotes,
   hasVisitedDashboard,
+  loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
   resolveNoteNotebookId,
+  saveNoteMetaMap,
   saveWorkspaceState,
 } from './notebookHelpers.js';
 
@@ -224,4 +232,83 @@ test('dashboard greeting switches from Hello on first visit to Welcome back afte
   markDashboardVisited('user-7', mockStorage);
   assert.equal(hasVisitedDashboard('user-7', mockStorage), true);
   assert.equal(getDashboardGreeting('Iqra Amin', true), 'Welcome back, Iqra!');
+});
+
+test('notebook themes cover all 4 fixed notebooks and page grouping/spread lookup work cleanly', () => {
+  assert.deepEqual(Object.keys(NOTEBOOK_BOOK_THEMES), ['notes', 'planner', 'personal', 'magical']);
+
+  const now = new Date('2026-04-12T10:00:00.000Z');
+  const today = new Date('2026-04-12T08:00:00.000Z').toISOString();
+  const yesterday = new Date('2026-04-11T15:00:00.000Z').toISOString();
+  const older = new Date('2026-03-01T12:00:00.000Z').toISOString();
+
+  const sampleNotes = [
+    { id: '1', title: 'Morning thoughts', content: '<p>Coffee and sunshine</p>', updatedAt: today },
+    { id: '2', title: 'Grocery list', content: '<p>Matcha and honey</p>', updatedAt: yesterday },
+    { id: '3', title: 'Spring poems', content: '<p>Soft watercolor petals</p>', updatedAt: older },
+  ];
+
+  const { filtered, groups } = groupAndFilterNotebookNotes(sampleNotes, '', now);
+  assert.equal(filtered.length, 3);
+  assert.deepEqual(
+    groups.map((group) => group.label),
+    ['Today', 'Yesterday', 'March 2026']
+  );
+
+  const searchResult = groupAndFilterNotebookNotes(sampleNotes, 'matcha', now);
+  assert.deepEqual(
+    searchResult.filtered.map((item) => item.id),
+    ['2']
+  );
+
+  assert.equal(getSpreadIndexForNote(sampleNotes, '1', 2), 0);
+  assert.equal(getSpreadIndexForNote(sampleNotes, '2', 2), 0);
+  assert.equal(getSpreadIndexForNote(sampleNotes, '3', 2), 1);
+  assert.equal(getSpreadIndexForNote(sampleNotes, '3', 1), 2);
+  assert.equal(getSpreadIndexForNote(sampleNotes, 'missing', 2), 0);
+});
+
+test('mood options and date/saved label formatters work cleanly', () => {
+  assert.equal(NOTE_MOODS.length, 6);
+  assert.ok(formatFullNoteDate('2026-12-20T10:30:00.000Z').includes('·'));
+  assert.equal(formatSavedLabel(10000, 13000), 'Saved just now');
+  assert.equal(formatSavedLabel(10000, 35000), 'Saved 25s ago');
+  assert.equal(formatSavedLabel(10000, 130000), 'Saved 2 min ago');
+});
+
+test('note metadata storage safely persists mood, pinned, fav, and valid image data URLs', () => {
+  const store = new Map();
+  const mockStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  };
+
+  saveNoteMetaMap(
+    'user-1',
+    {
+      10: {
+        mood: 'dreamy',
+        pinned: true,
+        fav: true,
+        photo: 'data:image/jpeg;base64,/9j/4AAQ',
+      },
+      11: {
+        mood: 'not-a-mood',
+        photo: 'javascript:alert(1)',
+      },
+    },
+    mockStorage
+  );
+
+  // Store raw tainted value to verify loadNoteMetaMap sanitizes on read.
+  const rawKey = [...store.keys()][0];
+  assert.ok(rawKey);
+  assert.deepEqual(loadNoteMetaMap('user-1', mockStorage), {
+    10: {
+      mood: 'dreamy',
+      pinned: true,
+      fav: true,
+      photo: 'data:image/jpeg;base64,/9j/4AAQ',
+    },
+  });
 });

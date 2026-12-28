@@ -37,7 +37,7 @@ export function DashboardSearch({
   return (
     <>
       <div className="search-controls-row">
-        <div className="scrapbook-search-box">
+        <div className="scrapbook-search-box fx">
           <SearchIcon className="scrapbook-search-icon" width={18} height={18} />
           <input
             id="notes-search"
@@ -61,13 +61,13 @@ export function DashboardSearch({
         </div>
         <button
           type="button"
-          className="scrapbook-pill-btn scrapbook-pill-btn-pink"
+          className="scrapbook-pill-btn scrapbook-pill-btn-pink search-new-note-btn fx"
           onClick={onCreateNote}
         >
           <PlusIcon width={16} height={16} />
           <span>New Note</span>
         </button>
-        <div className="popover-anchor" data-popover-container="true">
+        <div className="popover-anchor search-filter-anchor fx" data-popover-container="true">
           <button
             type="button"
             className={`filter-icon-btn ${
@@ -125,8 +125,11 @@ export function DashboardSearch({
 
       {normalizedQuery && (
         <section className="search-results-section" aria-label="Matching notes">
-          <div className="section-ribbon-heading">
-            <h2 className="section-ribbon-wash">Matching Notes</h2>
+          <div className="section-title-bar section-title-bar-compact">
+            <h2 className="section-title-heading search-results-heading">
+              Matching Notes
+            </h2>
+            <i className="section-title-rule" aria-hidden="true" />
           </div>
           {notesError ? (
             <p className="notebook-empty-copy" role="status">
@@ -147,7 +150,7 @@ export function DashboardSearch({
                   key={note.id}
                   type="button"
                   className="search-note-hit"
-                  onClick={() => onSelectNote(note.notebookId)}
+                  onClick={() => onSelectNote(note.notebookId, note.id)}
                 >
                   <span className="search-note-nb-badge">{note.notebookName}</span>
                   <span className="search-note-title">{note.title}</span>

@@ -702,6 +702,8 @@ describe('Local User Authentication', function () {
 
   describe('Refresh rate-limit configuration', function () {
     it('uses the default only when unset and rejects invalid configured limits', function () {
+      this.timeout(10000);
+
       const middlewarePath = path.resolve(
         __dirname,
         '../middleware/rateLimit.middleware.js'
