@@ -5,7 +5,11 @@ import apiClient, {
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
 } from '../api/apiClient';
-import { getApiErrorMessage, loginUser, logoutUser } from '../api/authApi';
+import {
+  getApiErrorMessage,
+  loginUserWithAuthLock,
+  logoutUser,
+} from '../api/authApi';
 import {
   clearSessionOnUnauthenticatedError,
   createAuthOperationTracker,
@@ -37,7 +41,7 @@ export function AuthProvider({ children }) {
       loginQueue.current(async () => {
         const operation = authOperation.current.begin();
         try {
-          const data = await loginUser(credentials);
+          const data = await loginUserWithAuthLock(credentials);
           if (authOperation.current.isCurrent(operation)) {
             advanceAuthSessionVersion();
             const nextUser = data?.user ?? null;

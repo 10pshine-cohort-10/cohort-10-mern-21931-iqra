@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { getApiErrorMessage } from '../api/authApi';
 import {
   createNote,
@@ -27,6 +34,10 @@ import { DashboardSearch } from '../components/dashboard/DashboardSearch';
 import { DashboardModals } from '../components/dashboard/DashboardModals';
 import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
+import {
+  runUserScopedModalSubmission,
+  syncUserScope,
+} from '../components/dashboard/modalSubmission';
 import './DashboardPage.css';
 
 export function DashboardPage({ onNavigate }) {
@@ -133,8 +144,12 @@ export function DashboardPage({ onNavigate }) {
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
 
-  useEffect(() => {
-    currentUserIdRef.current = userId;
+  useLayoutEffect(() => {
+    syncUserScope(currentUserIdRef, userId, () => {
+      setActiveModal(null);
+      setIsSubmittingModal(false);
+      setModalError('');
+    });
   }, [userId]);
 
   useEffect(() => {
@@ -392,32 +407,31 @@ export function DashboardPage({ onNavigate }) {
 
     const requestUserId = currentUserIdRef.current;
 
-    try {
-      const data = await createNote(payload);
-      if (currentUserIdRef.current !== requestUserId) return;
-      setNotes((current) => [data.note, ...current]);
-      setNotesError('');
-      setIsLoadingNotes(false);
-      setWorkspaceState((prev) => ({
-        ...prev,
-        noteNotebookMap: {
-          ...prev.noteNotebookMap,
-          [String(data.note.id)]: targetNotebookId || 'notes',
-        },
-      }));
-      setActiveModal(null);
-      setNoteTitle('');
-      setNoteContent('');
-    } catch (error) {
-      if (currentUserIdRef.current !== requestUserId) return;
-      setModalError(
-        getApiErrorMessage(error, 'Unable to create your note right now.')
-      );
-    } finally {
-      if (currentUserIdRef.current === requestUserId) {
-        setIsSubmittingModal(false);
-      }
-    }
+    await runUserScopedModalSubmission({
+      userIdRef: currentUserIdRef,
+      requestUserId,
+      submit: () => createNote(payload),
+      onSuccess: (data) => {
+        setNotes((current) => [data.note, ...current]);
+        setNotesError('');
+        setIsLoadingNotes(false);
+        setWorkspaceState((prev) => ({
+          ...prev,
+          noteNotebookMap: {
+            ...prev.noteNotebookMap,
+            [String(data.note.id)]: targetNotebookId || 'notes',
+          },
+        }));
+        setActiveModal(null);
+        setNoteTitle('');
+        setNoteContent('');
+      },
+      onFailure: (error) =>
+        setModalError(
+          getApiErrorMessage(error, 'Unable to create your note right now.')
+        ),
+      onSettled: () => setIsSubmittingModal(false),
+    });
   }
 
   async function handleSaveChecklistModal(event) {
@@ -445,31 +459,30 @@ export function DashboardPage({ onNavigate }) {
 
     const requestUserId = currentUserIdRef.current;
 
-    try {
-      const data = await createNote({ title, content: htmlContent });
-      if (currentUserIdRef.current !== requestUserId) return;
-      setNotes((current) => [data.note, ...current]);
-      setNotesError('');
-      setIsLoadingNotes(false);
-      setWorkspaceState((prev) => ({
-        ...prev,
-        noteNotebookMap: {
-          ...prev.noteNotebookMap,
-          [String(data.note.id)]: targetNotebookId || 'planner',
-        },
-      }));
-      setActiveModal(null);
-      setNoteTitle('');
-    } catch (error) {
-      if (currentUserIdRef.current !== requestUserId) return;
-      setModalError(
-        getApiErrorMessage(error, 'Unable to save your checklist right now.')
-      );
-    } finally {
-      if (currentUserIdRef.current === requestUserId) {
-        setIsSubmittingModal(false);
-      }
-    }
+    await runUserScopedModalSubmission({
+      userIdRef: currentUserIdRef,
+      requestUserId,
+      submit: () => createNote({ title, content: htmlContent }),
+      onSuccess: (data) => {
+        setNotes((current) => [data.note, ...current]);
+        setNotesError('');
+        setIsLoadingNotes(false);
+        setWorkspaceState((prev) => ({
+          ...prev,
+          noteNotebookMap: {
+            ...prev.noteNotebookMap,
+            [String(data.note.id)]: targetNotebookId || 'planner',
+          },
+        }));
+        setActiveModal(null);
+        setNoteTitle('');
+      },
+      onFailure: (error) =>
+        setModalError(
+          getApiErrorMessage(error, 'Unable to save your checklist right now.')
+        ),
+      onSettled: () => setIsSubmittingModal(false),
+    });
   }
 
   function handleSaveNewNotebookModal(event) {

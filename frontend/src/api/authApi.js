@@ -1,4 +1,4 @@
-import apiClient from './apiClient';
+import apiClient, { runWithAuthRefreshLock } from './apiClient.js';
 
 export async function registerUser({ fullName, email, password }) {
   const response = await apiClient.post('/api/auth/register', {
@@ -15,6 +15,10 @@ export async function loginUser({ email, password }) {
     password,
   });
   return response.data;
+}
+
+export function loginUserWithAuthLock(credentials) {
+  return runWithAuthRefreshLock(() => loginUser(credentials));
 }
 
 export async function logoutUser() {
