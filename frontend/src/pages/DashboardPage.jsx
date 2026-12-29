@@ -24,6 +24,8 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
+  mergeFetchedNotes,
+  markNoteDeleted,
   resolveNoteNotebookId,
   saveWorkspaceState,
 } from '../components/dashboard/notebooks';
@@ -141,11 +143,13 @@ export function DashboardPage({ onNavigate }) {
 
   const notesRequestVersion = useRef(0);
   const currentUserIdRef = useRef(userId);
+  const deletedNoteIdsRef = useRef({ ownerId: userId, ids: new Set() });
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
 
   useLayoutEffect(() => {
     syncUserScope(currentUserIdRef, userId, () => {
+      deletedNoteIdsRef.current = { ownerId: userId, ids: new Set() };
       setActiveModal(null);
       setIsSubmittingModal(false);
       setModalError('');
@@ -208,11 +212,11 @@ export function DashboardPage({ onNavigate }) {
         }
 
         setNotes((current) => {
-          const existingIds = new Set(current.map((note) => String(note.id)));
-          return [
-            ...current,
-            ...allNotes.filter((note) => !existingIds.has(String(note.id))),
-          ];
+          const deletedNoteIds =
+            deletedNoteIdsRef.current.ownerId === userId
+              ? deletedNoteIdsRef.current.ids
+              : new Set();
+          return mergeFetchedNotes(current, allNotes, deletedNoteIds);
         });
 
         setNotesRequestState({
@@ -407,31 +411,38 @@ export function DashboardPage({ onNavigate }) {
 
     const requestUserId = currentUserIdRef.current;
 
-    await runUserScopedModalSubmission({
-      userIdRef: currentUserIdRef,
-      requestUserId,
-      submit: () => createNote(payload),
-      onSuccess: (data) => {
-        setNotes((current) => [data.note, ...current]);
-        setNotesError('');
-        setIsLoadingNotes(false);
-        setWorkspaceState((prev) => ({
-          ...prev,
-          noteNotebookMap: {
-            ...prev.noteNotebookMap,
-            [String(data.note.id)]: targetNotebookId || 'notes',
-          },
-        }));
-        setActiveModal(null);
-        setNoteTitle('');
-        setNoteContent('');
-      },
-      onFailure: (error) =>
-        setModalError(
-          getApiErrorMessage(error, 'Unable to create your note right now.')
-        ),
-      onSettled: () => setIsSubmittingModal(false),
-    });
+    try {
+      await runUserScopedModalSubmission({
+        userIdRef: currentUserIdRef,
+        requestUserId,
+        submit: () => createNote(payload),
+        onSuccess: (data) => {
+          setNotes((current) => [data.note, ...current]);
+          setNotesError('');
+          setIsLoadingNotes(false);
+          setWorkspaceState((prev) => ({
+            ...prev,
+            noteNotebookMap: {
+              ...prev.noteNotebookMap,
+              [String(data.note.id)]: targetNotebookId || 'notes',
+            },
+          }));
+          setActiveModal(null);
+          setNoteTitle('');
+          setNoteContent('');
+        },
+        onFailure: (error) =>
+          setModalError(
+            getApiErrorMessage(error, 'Unable to create your note right now.')
+          ),
+        onSettled: () => setIsSubmittingModal(false),
+      });
+    } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
+      setModalError(
+        getApiErrorMessage(error, 'Unable to create your note right now.')
+      );
+    }
   }
 
   async function handleSaveChecklistModal(event) {
@@ -459,30 +470,37 @@ export function DashboardPage({ onNavigate }) {
 
     const requestUserId = currentUserIdRef.current;
 
-    await runUserScopedModalSubmission({
-      userIdRef: currentUserIdRef,
-      requestUserId,
-      submit: () => createNote({ title, content: htmlContent }),
-      onSuccess: (data) => {
-        setNotes((current) => [data.note, ...current]);
-        setNotesError('');
-        setIsLoadingNotes(false);
-        setWorkspaceState((prev) => ({
-          ...prev,
-          noteNotebookMap: {
-            ...prev.noteNotebookMap,
-            [String(data.note.id)]: targetNotebookId || 'planner',
-          },
-        }));
-        setActiveModal(null);
-        setNoteTitle('');
-      },
-      onFailure: (error) =>
-        setModalError(
-          getApiErrorMessage(error, 'Unable to save your checklist right now.')
-        ),
-      onSettled: () => setIsSubmittingModal(false),
-    });
+    try {
+      await runUserScopedModalSubmission({
+        userIdRef: currentUserIdRef,
+        requestUserId,
+        submit: () => createNote({ title, content: htmlContent }),
+        onSuccess: (data) => {
+          setNotes((current) => [data.note, ...current]);
+          setNotesError('');
+          setIsLoadingNotes(false);
+          setWorkspaceState((prev) => ({
+            ...prev,
+            noteNotebookMap: {
+              ...prev.noteNotebookMap,
+              [String(data.note.id)]: targetNotebookId || 'planner',
+            },
+          }));
+          setActiveModal(null);
+          setNoteTitle('');
+        },
+        onFailure: (error) =>
+          setModalError(
+            getApiErrorMessage(error, 'Unable to save your checklist right now.')
+          ),
+        onSettled: () => setIsSubmittingModal(false),
+      });
+    } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
+      setModalError(
+        getApiErrorMessage(error, 'Unable to save your checklist right now.')
+      );
+    }
   }
 
   function handleSaveNewNotebookModal(event) {
@@ -549,7 +567,13 @@ export function DashboardPage({ onNavigate }) {
 
       if (currentUserIdRef.current !== requestUserId) return;
 
-      setNotes((current) => current.filter((item) => item.id !== noteId));
+      const normalizedNoteId = String(noteId);
+      if (deletedNoteIdsRef.current.ownerId === requestUserId) {
+        markNoteDeleted(deletedNoteIdsRef.current.ids, noteId);
+      }
+      setNotes((current) =>
+        current.filter((item) => String(item.id) !== normalizedNoteId)
+      );
     } catch (error) {
       if (currentUserIdRef.current !== requestUserId) return;
 

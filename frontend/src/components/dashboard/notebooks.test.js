@@ -11,6 +11,8 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
+  mergeFetchedNotes,
+  markNoteDeleted,
   mergeNotebooks,
   resolveNoteNotebookId,
   saveWorkspaceState,
@@ -63,6 +65,30 @@ test('global note search matches titles and content case-insensitively across no
     ['Planner', 'Reading Log']
   );
   assert.deepEqual(getMatchingNotes(notes, 'absent', notebooks, mapping, validIds), []);
+});
+
+test('fetched notes preserve current notes, normalize IDs, deduplicate pages, and omit deleted notes', () => {
+  const notesBeforeDelete = [
+    { id: 1, title: 'Existing' },
+    { id: 3, title: 'Kept current note' },
+    { id: 4, title: 'Deleted while loading' },
+  ];
+  const fetchedNotes = [
+    { id: '1', title: 'Duplicate of existing' },
+    { id: 2, title: 'First page copy' },
+    { id: '2', title: 'Later page duplicate' },
+    { id: '4', title: 'Stale GET copy of deleted note' },
+  ];
+  const deletedNoteIds = new Set();
+  markNoteDeleted(deletedNoteIds, '4');
+  const currentNotes = notesBeforeDelete.filter(
+    (note) => String(note.id) !== '4'
+  );
+
+  assert.deepEqual(
+    mergeFetchedNotes(currentNotes, fetchedNotes, deletedNoteIds),
+    [currentNotes[0], currentNotes[1], fetchedNotes[1]]
+  );
 });
 
 test('getFirstName extracts first name and avoids falling back to email', () => {

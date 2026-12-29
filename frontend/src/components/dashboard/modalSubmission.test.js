@@ -5,6 +5,14 @@ import {
   syncUserScope,
 } from './modalSubmission.js';
 
+/**
+ * @template T
+ * @returns {{
+ *   promise: Promise<T>,
+ *   resolve: (value: T | PromiseLike<T>) => void,
+ *   reject: (reason?: unknown) => void,
+ * }}
+ */
 function createDeferred() {
   let resolve;
   let reject;

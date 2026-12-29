@@ -175,6 +175,32 @@ export function getMatchingNotes(notes, query, notebooks, noteNotebookMap, valid
     });
 }
 
+export function mergeFetchedNotes(currentNotes, fetchedNotes, deletedNoteIds = new Set()) {
+  const retainedNotes = currentNotes.filter(
+    (note) => !deletedNoteIds.has(String(note.id))
+  );
+  const knownIds = new Set(retainedNotes.map((note) => String(note.id)));
+  const additions = [];
+
+  for (const note of fetchedNotes) {
+    const normalizedId = String(note.id);
+    if (deletedNoteIds.has(normalizedId) || knownIds.has(normalizedId)) {
+      continue;
+    }
+
+    knownIds.add(normalizedId);
+    additions.push(note);
+  }
+
+  return [...retainedNotes, ...additions];
+}
+
+export function markNoteDeleted(deletedNoteIds, noteId) {
+  const normalizedId = String(noteId);
+  deletedNoteIds.add(normalizedId);
+  return normalizedId;
+}
+
 export function mergeNotebooks(starterNotebooks, customNotebooks, coverThemes) {
   const fallbackTheme = coverThemes.sage || {
     cover: '',

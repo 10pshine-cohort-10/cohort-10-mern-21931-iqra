@@ -8,6 +8,17 @@ import apiClient, {
 } from './apiClient.js';
 import { loginUserWithAuthLock } from './authApi.js';
 
+/**
+ * @typedef {Object} LockManagerFixture
+ * @property {<T>(name: string, options: { mode: 'exclusive' }, callback: () => T | Promise<T>) => Promise<T>} request
+ */
+
+/**
+ * @typedef {Object} NavigatorFixture
+ * @property {{ request?: LockManagerFixture['request'] }} locks
+ */
+
+/** @returns {LockManagerFixture} */
 function createLockManager() {
   let lockTail = Promise.resolve();
 
@@ -22,14 +33,20 @@ function createLockManager() {
   };
 }
 
+/**
+ * @param {NavigatorFixture['locks']} locks
+ * @returns {() => void}
+ */
 function installLockManager(locks) {
   const previousNavigator = Object.getOwnPropertyDescriptor(
     globalThis,
     'navigator'
   );
+  /** @type {NavigatorFixture} */
+  const navigatorFixture = { locks };
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
-    value: { locks },
+    value: navigatorFixture,
   });
 
   return () => {
@@ -41,6 +58,12 @@ function installLockManager(locks) {
   };
 }
 
+/**
+ * @template T
+ * @param {import('axios').InternalAxiosRequestConfig} config
+ * @param {T} [data={}]
+ * @returns {import('axios').AxiosResponse<T>}
+ */
 function makeResponse(config, data = {}) {
   return {
     config,

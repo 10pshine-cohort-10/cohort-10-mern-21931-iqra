@@ -10,10 +10,11 @@ function configureUtcPool(pool) {
 
   pool.getConnection = async function () {
     const connection = await getConnection();
-    if (!initializedConnections.has(connection)) {
+    const physicalConnection = connection.connection ?? connection;
+    if (!initializedConnections.has(physicalConnection)) {
       try {
         await connection.query("SET time_zone = '+00:00'");
-        initializedConnections.add(connection);
+        initializedConnections.add(physicalConnection);
       } catch (error) {
         connection.destroy();
         throw error;
@@ -22,6 +23,12 @@ function configureUtcPool(pool) {
     return connection;
   };
 
+  /**
+   * @param {'query' | 'execute'} method
+   * @param {string} sql
+   * @param {import('mysql2').QueryValues | import('mysql2').ExecuteValues} [values]
+   * @returns {Promise<[import('mysql2').QueryResult, import('mysql2').FieldPacket[]]>}
+   */
   async function runOnConnection(method, sql, values) {
     const connection = await pool.getConnection();
     try {

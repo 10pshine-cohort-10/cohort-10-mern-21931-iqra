@@ -14,6 +14,8 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
+  mergeFetchedNotes,
+  markNoteDeleted,
   mergeNotebooks,
   resolveNoteNotebookId,
   saveWorkspaceState,
@@ -45,6 +47,8 @@ export {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
+  mergeFetchedNotes,
+  markNoteDeleted,
   resolveNoteNotebookId,
   saveWorkspaceState,
 };

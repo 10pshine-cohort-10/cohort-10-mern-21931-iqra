@@ -54,10 +54,12 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
       });
     } catch (error) {
       setApiError(
-        getApiErrorMessage(
-          error,
-          'Unable to sign in right now. Please try again.'
-        )
+        error?.code === 'AUTH_REFRESH_LOCK_UNAVAILABLE'
+          ? 'Sign-in requires Web Locks support. Use a supported browser in a secure context, then try again.'
+          : getApiErrorMessage(
+              error,
+              'Unable to sign in right now. Please try again.'
+            )
       );
     } finally {
       setIsSubmitting(false);
