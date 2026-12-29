@@ -79,42 +79,46 @@ describe('UTC database pool initialization', function () {
   });
 
   it('initializes each underlying physical connection only once across checkout wrappers', async function () {
-    const physicalConnection = {};
-    let setupCount = 0;
-    let releaseCount = 0;
-    const applicationStatements = [];
-    const createCheckout = () => ({
-      connection: physicalConnection,
-      query: async (sql) => {
-        if (sql === UTC_SETUP_QUERY) {
-          setupCount += 1;
-        } else {
+    try {
+      const physicalConnection = {};
+      let setupCount = 0;
+      let releaseCount = 0;
+      const applicationStatements = [];
+      const createCheckout = () => ({
+        connection: physicalConnection,
+        query: async (sql) => {
+          if (sql === UTC_SETUP_QUERY) {
+            setupCount += 1;
+          } else {
+            applicationStatements.push(sql);
+          }
+          return [[], []];
+        },
+        execute: async (sql) => {
           applicationStatements.push(sql);
-        }
-        return [[], []];
-      },
-      execute: async (sql) => {
-        applicationStatements.push(sql);
-        return [[], []];
-      },
-      release() {
-        releaseCount += 1;
-      },
-      destroy() {
-        throw new Error('A successfully initialized connection was destroyed');
-      },
-    });
-    const checkouts = [createCheckout(), createCheckout()];
-    const pool = createPool(checkouts[0]);
-    pool.getConnection = async () => checkouts.shift();
-    const guardedPool = configureUtcPool(pool);
+          return [[], []];
+        },
+        release() {
+          releaseCount += 1;
+        },
+        destroy() {
+          throw new Error('A successfully initialized connection was destroyed');
+        },
+      });
+      const checkouts = [createCheckout(), createCheckout()];
+      const pool = createPool(checkouts[0]);
+      pool.getConnection = async () => checkouts.shift();
+      const guardedPool = configureUtcPool(pool);
 
-    await guardedPool.query('SELECT 1');
-    await guardedPool.execute('SELECT 2');
+      await guardedPool.query('SELECT 1');
+      await guardedPool.execute('SELECT 2');
 
-    assert.equal(setupCount, 1);
-    assert.equal(releaseCount, 2);
-    assert.deepEqual(applicationStatements, ['SELECT 1', 'SELECT 2']);
+      assert.equal(setupCount, 1);
+      assert.equal(releaseCount, 2);
+      assert.deepEqual(applicationStatements, ['SELECT 1', 'SELECT 2']);
+    } catch (error) {
+      throw error;
+    }
   });
 
   it('destroys a connection and rejects the application query when timezone setup fails', async function () {
