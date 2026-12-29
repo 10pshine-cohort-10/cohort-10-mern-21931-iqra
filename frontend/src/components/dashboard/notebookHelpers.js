@@ -34,6 +34,7 @@ export const STARTER_NOTEBOOK_DEFINITIONS = [
 
 const STORAGE_PREFIX = 'folio.dashboard.notebooks.v1';
 const VISIT_STORAGE_PREFIX = 'folio.dashboard.visited.v1';
+const NOTE_HTML_TAG_PATTERN = /<\/?(?:p|br|h1|h2|h3|b|strong|i|em|u|s|del|ol|ul|li|a|blockquote|pre|code|hr|sub|sup)\b[^>]*>/i;
 
 function getStorageKey(userId) {
   return `${STORAGE_PREFIX}.${userId ?? 'guest'}`;
@@ -201,6 +202,10 @@ export function getReadableText(content) {
     return '';
   }
 
+  if (!NOTE_HTML_TAG_PATTERN.test(content)) {
+    return content.replace(/\s+/g, ' ').trim();
+  }
+
   if (typeof DOMParser !== 'undefined') {
     const parsedContent = new DOMParser().parseFromString(content, 'text/html');
     return (parsedContent.body.textContent || '').replace(/\s+/g, ' ').trim();
@@ -208,6 +213,11 @@ export function getReadableText(content) {
 
   return content
     .replace(/<[^>]+>/g, ' ')
+    .replace(/&(amp|lt|gt);/g, (entity) => ({
+      '&amp;': '&',
+      '&lt;': '<',
+      '&gt;': '>',
+    })[entity])
     .replace(/\s+/g, ' ')
     .trim();
 }

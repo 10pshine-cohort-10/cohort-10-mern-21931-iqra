@@ -3,7 +3,7 @@ import { getApiErrorMessage } from '../api/authApi';
 import { useAuth } from '../context/auth-context';
 
 export function HomePage({ onNavigate, notice = '' }) {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading, logout, sessionNotice } = useAuth();
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -103,6 +103,12 @@ export function HomePage({ onNavigate, notice = '' }) {
         {logoutError && (
           <div className="alert alert-error" role="alert">
             {logoutError}
+          </div>
+        )}
+
+        {sessionNotice && sessionNotice !== notice && sessionNotice !== logoutError && (
+          <div className="alert alert-error" role="alert">
+            {sessionNotice}
           </div>
         )}
 

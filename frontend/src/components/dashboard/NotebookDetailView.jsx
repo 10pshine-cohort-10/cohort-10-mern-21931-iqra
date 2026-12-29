@@ -280,6 +280,7 @@ export function NotebookDetailView({
                           className="notebook-icon-btn"
                           onClick={() => startEditing(note)}
                           aria-label={`Edit ${note.title}`}
+                          disabled={isSavingEdit}
                         >
                           <EditIcon />
                         </button>

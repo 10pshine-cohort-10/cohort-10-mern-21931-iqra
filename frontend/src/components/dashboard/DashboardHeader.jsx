@@ -107,14 +107,13 @@ export function DashboardHeader({
           <ChevronDownIcon />
         </button>
         {openMenu === 'profile' && (
-          <div className="scrapbook-popover" role="menu">
+          <div className="scrapbook-popover">
             <div className="scrapbook-popover-header">
               <p className="scrapbook-popover-name">{user?.fullName}</p>
               <p className="scrapbook-popover-sub">{user?.email}</p>
             </div>
             <button
               type="button"
-              role="menuitem"
               className="scrapbook-popover-item"
               onClick={() => {
                 setOpenMenu(null);
@@ -126,7 +125,6 @@ export function DashboardHeader({
             <div className="scrapbook-popover-divider" />
             <button
               type="button"
-              role="menuitem"
               className="scrapbook-popover-item is-danger"
               onClick={onLogout}
               disabled={isLoggingOut}

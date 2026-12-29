@@ -108,6 +108,7 @@ export function RegisterPage({ onNavigate }) {
           name="fullName"
           label="Full name"
           type="text"
+          required
           value={formValues.fullName}
           onChange={handleChange}
           placeholder="Ada Lovelace"
@@ -121,6 +122,7 @@ export function RegisterPage({ onNavigate }) {
           name="email"
           label="Email address"
           type="email"
+          required
           value={formValues.email}
           onChange={handleChange}
           placeholder="you@example.com"
@@ -134,6 +136,7 @@ export function RegisterPage({ onNavigate }) {
           name="password"
           label="Password"
           type="password"
+          required
           value={formValues.password}
           onChange={handleChange}
           placeholder="Create a password"

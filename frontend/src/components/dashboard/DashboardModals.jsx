@@ -1,4 +1,5 @@
-﻿import { CloseIcon, PlusIcon, TrashIcon } from './DashboardIcons';
+﻿import { useEffect, useRef } from 'react';
+import { CloseIcon, PlusIcon, TrashIcon } from './DashboardIcons';
 
 export function DashboardModals({
   activeModal,
@@ -23,6 +24,62 @@ export function DashboardModals({
   setNewNotebookTheme,
   handleSaveNewNotebookModal,
 }) {
+  const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!activeModal) {
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+      return undefined;
+    }
+
+    if (!previousFocusRef.current) {
+      previousFocusRef.current = document.activeElement;
+    }
+
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+
+    const getFocusableElements = () =>
+      Array.from(
+        dialog.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+
+    getFocusableElements()[0]?.focus();
+
+    function trapFocus(event) {
+      if (event.key !== 'Tab') return;
+
+      const focusable = getFocusableElements();
+
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    dialog.addEventListener('keydown', trapFocus);
+
+    return () => {
+      dialog.removeEventListener('keydown', trapFocus);
+    };
+  }, [activeModal]);
+
   return (
     <>      {activeModal === 'note' && (
         <div
@@ -32,6 +89,8 @@ export function DashboardModals({
           }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             className="scrapbook-modal"
             role="dialog"
             aria-modal="true"
@@ -139,6 +198,8 @@ export function DashboardModals({
           }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             className="scrapbook-modal"
             role="dialog"
             aria-modal="true"
@@ -215,6 +276,7 @@ export function DashboardModals({
                       <input
                         type="checkbox"
                         className="checklist-checkbox"
+                        disabled={isSubmittingModal}
                         checked={item.done}
                         onChange={(event) =>
                           setChecklistItems((prev) =>
@@ -247,6 +309,7 @@ export function DashboardModals({
                         <button
                           type="button"
                           className="notebook-icon-btn notebook-icon-btn-danger"
+                          disabled={isSubmittingModal}
                           aria-label={`Remove task ${idx + 1}`}
                           onClick={() =>
                             setChecklistItems((prev) =>
@@ -306,6 +369,8 @@ export function DashboardModals({
           }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             className="scrapbook-modal"
             role="dialog"
             aria-modal="true"
@@ -363,6 +428,7 @@ export function DashboardModals({
                       className={`theme-choice-btn ${
                         newNotebookTheme === themeKey ? 'is-selected' : ''
                       }`}
+                      aria-pressed={newNotebookTheme === themeKey}
                       onClick={() => setNewNotebookTheme(themeKey)}
                     >
                       <img

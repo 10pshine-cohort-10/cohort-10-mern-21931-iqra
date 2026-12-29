@@ -607,9 +607,14 @@ export function DashboardPage({ onNavigate }) {
     setActiveNav(destination);
     setIsDrawerOpen(false);
     setOpenMenu(null);
-    if (destination === 'home' || destination === 'notebooks') {
+    if (
+      destination === 'home' ||
+      destination === 'notebooks' ||
+      destination === 'profile'
+    ) {
       setSelectedNotebookId(null);
       if (destination === 'notebooks') {
+        setSearchQuery('');
         requestAnimationFrame(() => {
           notebooksSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
         });
@@ -646,10 +651,7 @@ export function DashboardPage({ onNavigate }) {
             openMenu={openMenu}
             setOpenMenu={setOpenMenu}
             onOpenNewNote={openNoteComposer}
-            onOpenProfile={() => {
-              setActiveNav('profile');
-              setSelectedNotebookId(null);
-            }}
+            onOpenProfile={() => selectSidebarDestination('profile')}
             onLogout={handleLogout}
             isLoggingOut={isLoggingOut}
             isDrawerOpen={isDrawerOpen}

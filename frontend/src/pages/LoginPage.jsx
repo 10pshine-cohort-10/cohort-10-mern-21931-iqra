@@ -119,6 +119,7 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
           name="email"
           label="Email address"
           type="email"
+          required
           value={formValues.email}
           onChange={handleChange}
           placeholder="you@example.com"
@@ -132,6 +133,7 @@ export function LoginPage({ onNavigate, initialNotice = '' }) {
           name="password"
           label="Password"
           type="password"
+          required
           value={formValues.password}
           onChange={handleChange}
           placeholder="Enter your password"

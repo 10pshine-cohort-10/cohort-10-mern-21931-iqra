@@ -167,6 +167,23 @@ test('buildChecklistHtml escapes HTML safely and getContentPreview strips tags',
 
   const preview = getContentPreview('<p>Hello <strong>Folio</strong> world</p>');
   assert.equal(preview, 'Hello Folio world');
+  assert.equal(getContentPreview(html), '☐ Buy watercolor paper <A4> ☑ Review PR & tests');
+});
+
+test('plain-text angle brackets remain visible in note previews and search', () => {
+  const content = 'Buy watercolor paper <A4>';
+
+  assert.equal(getContentPreview(content), content);
+  assert.equal(
+    getMatchingNotes(
+      [{ id: '1', title: 'Supplies', content }],
+      'A4',
+      [{ id: 'notes', name: 'Notes' }],
+      {},
+      new Set(['notes'])
+    ).length,
+    1
+  );
 });
 
 test('dashboard greeting switches from Hello on first visit to Welcome back after visit is recorded', () => {

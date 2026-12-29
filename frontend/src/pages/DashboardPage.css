@@ -1735,7 +1735,10 @@
     padding: 20px 18px 18px;
     background-size: 500% 100%;
     transform: translateX(-105%);
-    transition: transform 0.24s cubic-bezier(0.2, 0.85, 0.3, 1);
+    visibility: hidden;
+    transition:
+      transform 0.24s cubic-bezier(0.2, 0.85, 0.3, 1),
+      visibility 0s linear 0.24s;
     z-index: 80;
   }
 
@@ -1771,6 +1774,8 @@
 
   .scrapbook-sidebar.is-drawer-open {
     transform: translateX(0);
+    visibility: visible;
+    transition-delay: 0s;
   }
 
   .sidebar-close-btn {

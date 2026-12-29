@@ -11,6 +11,7 @@ export function FormField({
   autoComplete,
   error,
   hint,
+  required = false,
   disabled = false,
 }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +39,7 @@ export function FormField({
           onChange={onChange}
           placeholder={placeholder}
           autoComplete={autoComplete}
+          required={required}
           disabled={disabled}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy}
