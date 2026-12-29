@@ -43,37 +43,44 @@ function getVisitStorageKey(userId) {
   return `${VISIT_STORAGE_PREFIX}.${userId ?? 'guest'}`;
 }
 
-export function hasVisitedDashboard(userId, storage = globalThis.localStorage) {
-  if (!storage || typeof storage.getItem !== 'function') {
-    return false;
-  }
+function resolveStorage(storage) {
+  if (storage !== undefined) return storage;
 
   try {
-    return storage.getItem(getVisitStorageKey(userId)) === '1';
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function hasVisitedDashboard(userId, storage) {
+  try {
+    const resolvedStorage = resolveStorage(storage);
+    return (
+      typeof resolvedStorage?.getItem === 'function' &&
+      resolvedStorage.getItem(getVisitStorageKey(userId)) === '1'
+    );
   } catch {
     return false;
   }
 }
 
-export function markDashboardVisited(userId, storage = globalThis.localStorage) {
-  if (!storage || typeof storage.setItem !== 'function') {
-    return;
-  }
-
+export function markDashboardVisited(userId, storage) {
   try {
-    storage.setItem(getVisitStorageKey(userId), '1');
+    const resolvedStorage = resolveStorage(storage);
+    if (typeof resolvedStorage?.setItem === 'function') {
+      resolvedStorage.setItem(getVisitStorageKey(userId), '1');
+    }
   } catch {
-    // Ignore storage quota or private-browsing write errors cleanly.
+    // Ignore storage access and write errors cleanly.
   }
 }
 
-export function loadWorkspaceState(userId, storage = globalThis.localStorage) {
+export function loadWorkspaceState(userId, storage) {
   const empty = { customNotebooks: [], noteNotebookMap: {} };
-  if (!storage || typeof storage.getItem !== 'function') {
-    return empty;
-  }
 
   try {
+    storage = resolveStorage(storage);
     const raw = storage.getItem(getStorageKey(userId));
     if (!raw) return empty;
     const parsed = JSON.parse(raw);
@@ -120,16 +127,12 @@ export function loadWorkspaceState(userId, storage = globalThis.localStorage) {
   }
 }
 
-export function saveWorkspaceState(
-  userId,
-  state,
-  storage = globalThis.localStorage
-) {
-  if (!storage || typeof storage.setItem !== 'function' || !state) {
-    return;
-  }
-
+export function saveWorkspaceState(userId, state, storage) {
   try {
+    storage = resolveStorage(storage);
+
+    if (typeof storage?.setItem !== 'function' || !state) return;
+
     storage.setItem(
       getStorageKey(userId),
       JSON.stringify({

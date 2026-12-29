@@ -7,7 +7,7 @@ import {
   PlusIcon,
   TrashIcon,
 } from './DashboardIcons';
-import { getContentPreview, getReadableText } from './notebooks';
+import { getContentPreview} from './notebooks';
 
 function formatNoteDate(dateValue) {
   if (!dateValue) return '';
@@ -41,7 +41,7 @@ export function NotebookDetailView({
   function startEditing(note) {
     setEditingNoteId(note.id);
     setEditTitle(note.title || '');
-    setEditContent(getReadableText(note.content));
+    setEditContent(note.content ?? '');
     setEditError('');
     setActionError('');
   }

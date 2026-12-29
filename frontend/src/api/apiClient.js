@@ -183,6 +183,13 @@ function logoutAfterPendingRefresh(logoutRequest) {
   return logoutPromise;
 }
 
+apiClient.interceptors.request.use((config) => {
+  if (!isRefreshExcludedRequest(config)) {
+    config._authSessionVersion = authSessionVersion;
+  }
+  return config;
+});
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -194,6 +201,10 @@ apiClient.interceptors.response.use(
     const status = error?.response?.status;
 
     if (status !== 401 || !originalRequest) {
+      return Promise.reject(error);
+    }
+
+    if (originalRequest._authSessionVersion !== authSessionVersion) {
       return Promise.reject(error);
     }
 

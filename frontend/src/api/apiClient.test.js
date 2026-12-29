@@ -383,3 +383,59 @@ test('network failure from refresh does not expire the session', async () => {
     false
   );
 });
+
+test('stale requests from a previous session cannot trigger refresh or expire the new session', async () => {
+  const expiredEvents = [];
+  let protectedAttempts = 0;
+  let refreshAttempts = 0;
+  let markRequestStarted;
+  let releaseResponse;
+  const requestStarted = new Promise((resolve) => {
+    markRequestStarted = resolve;
+  });
+  const responseGate = new Promise((resolve) => {
+    releaseResponse = resolve;
+  });
+
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+
+  const previousAdapter = apiClient.defaults.adapter;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/private') {
+      protectedAttempts += 1;
+      markRequestStarted();
+      await responseGate;
+      throw unauthorized(config);
+    }
+
+    if (config.url === '/api/auth/refresh') {
+      refreshAttempts += 1;
+      return makeResponse(config);
+    }
+
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    const staleRequest = apiClient.get('/api/private');
+
+    await requestStarted;
+    advanceAuthSessionVersion();
+    releaseResponse();
+
+    await assert.rejects(
+      staleRequest,
+      (error) => axios.isAxiosError(error)
+    );
+
+    assert.equal(protectedAttempts, 1);
+    assert.equal(refreshAttempts, 0);
+    assert.deepEqual(expiredEvents, []);
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+  }
+});

@@ -129,8 +129,13 @@ export function DashboardPage({ onNavigate }) {
   const [modalError, setModalError] = useState('');
 
   const notesRequestVersion = useRef(0);
+  const currentUserIdRef = useRef(userId);
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
+
+  useEffect(() => {
+    currentUserIdRef.current = userId;
+  }, [userId]);
 
   useEffect(() => {
     if (userId) {
@@ -160,31 +165,65 @@ export function DashboardPage({ onNavigate }) {
       };
     }
 
-    getNotes()
-      .then((data) => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
-          setNotes(Array.isArray(data?.notes) ? data.notes : []);
-          setNotesRequestState({ ownerId: userId, isLoading: true, error: '' });
+    async function loadAllNotes() {
+      try {
+        const allNotes = [];
+        const limit = 100;
+        let offset = 0;
+        let total = Infinity;
+
+        while (offset < total) {
+          const data = await getNotes({ limit, offset });
+          const pageNotes = Array.isArray(data?.notes) ? data.notes : [];
+
+          allNotes.push(...pageNotes);
+
+          total = Number(data?.pagination?.total ?? allNotes.length);
+          offset += pageNotes.length;
+
+          if (pageNotes.length === 0) break;
         }
-      })
-      .catch((error) => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
+
+        if (
+          !isCurrent ||
+          currentUserIdRef.current !== userId ||
+          requestVersion !== notesRequestVersion.current
+        ) {
+          return;
+        }
+
+        setNotes((current) => {
+          const existingIds = new Set(current.map((note) => String(note.id)));
+          return [
+            ...current,
+            ...allNotes.filter((note) => !existingIds.has(String(note.id))),
+          ];
+        });
+
+        setNotesRequestState({
+          ownerId: userId,
+          isLoading: false,
+          error: '',
+        });
+      } catch (error) {
+        if (
+          isCurrent &&
+          currentUserIdRef.current === userId &&
+          requestVersion === notesRequestVersion.current
+        ) {
           setNotesRequestState({
             ownerId: userId,
-            isLoading: true,
-            error: getApiErrorMessage(error, 'Unable to load your notes right now.'),
+            isLoading: false,
+            error: getApiErrorMessage(
+              error,
+              'Unable to load your notes right now.'
+            ),
           });
         }
-      })
-      .finally(() => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
-          setNotesRequestState((current) =>
-            current.ownerId === userId
-              ? { ...current, isLoading: false }
-              : current
-          );
-        }
-      });
+      }
+    }
+
+    loadAllNotes();
 
     return () => {
       isCurrent = false;
@@ -351,9 +390,11 @@ export function DashboardPage({ onNavigate }) {
       payload.content = noteContent;
     }
 
+    const requestUserId = currentUserIdRef.current;
+
     try {
       const data = await createNote(payload);
-      notesRequestVersion.current += 1;
+      if (currentUserIdRef.current !== requestUserId) return;
       setNotes((current) => [data.note, ...current]);
       setNotesError('');
       setIsLoadingNotes(false);
@@ -368,11 +409,14 @@ export function DashboardPage({ onNavigate }) {
       setNoteTitle('');
       setNoteContent('');
     } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
       setModalError(
         getApiErrorMessage(error, 'Unable to create your note right now.')
       );
     } finally {
-      setIsSubmittingModal(false);
+      if (currentUserIdRef.current === requestUserId) {
+        setIsSubmittingModal(false);
+      }
     }
   }
 
@@ -399,9 +443,11 @@ export function DashboardPage({ onNavigate }) {
     setIsSubmittingModal(true);
     setModalError('');
 
+    const requestUserId = currentUserIdRef.current;
+
     try {
       const data = await createNote({ title, content: htmlContent });
-      notesRequestVersion.current += 1;
+      if (currentUserIdRef.current !== requestUserId) return;
       setNotes((current) => [data.note, ...current]);
       setNotesError('');
       setIsLoadingNotes(false);
@@ -415,11 +461,14 @@ export function DashboardPage({ onNavigate }) {
       setActiveModal(null);
       setNoteTitle('');
     } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
       setModalError(
         getApiErrorMessage(error, 'Unable to save your checklist right now.')
       );
     } finally {
-      setIsSubmittingModal(false);
+      if (currentUserIdRef.current === requestUserId) {
+        setIsSubmittingModal(false);
+      }
     }
   }
 
@@ -459,12 +508,19 @@ export function DashboardPage({ onNavigate }) {
   }
 
   async function handleUpdateNote(noteId, updates) {
+    const requestUserId = currentUserIdRef.current;
+
     try {
       const data = await updateNote(noteId, updates);
+
+      if (currentUserIdRef.current !== requestUserId) return;
+
       setNotes((current) =>
         current.map((item) => (item.id === noteId ? data.note : item))
       );
     } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
+
       throw new Error(
         getApiErrorMessage(error, 'Unable to save note changes right now.'),
         { cause: error }
@@ -473,10 +529,17 @@ export function DashboardPage({ onNavigate }) {
   }
 
   async function handleDeleteNote(noteId) {
+    const requestUserId = currentUserIdRef.current;
+
     try {
       await deleteNote(noteId);
+
+      if (currentUserIdRef.current !== requestUserId) return;
+
       setNotes((current) => current.filter((item) => item.id !== noteId));
     } catch (error) {
+      if (currentUserIdRef.current !== requestUserId) return;
+
       throw new Error(
         getApiErrorMessage(error, 'Unable to delete note right now.'),
         { cause: error }
