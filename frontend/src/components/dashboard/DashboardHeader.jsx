@@ -124,6 +124,7 @@ export function DashboardUtilityControls({
 
 export function DashboardHeader({
   greetingText,
+  greetingTagline,
   avatarInitial,
   user,
   notes,
@@ -212,7 +213,7 @@ export function DashboardHeader({
           </h1>
           <div className="greeting-subtitle-row fx">
             <p className="greeting-subtitle">
-              Let&rsquo;s capture your thoughts today.
+              {greetingTagline}
             </p>
             <svg
               className="greeting-dash"

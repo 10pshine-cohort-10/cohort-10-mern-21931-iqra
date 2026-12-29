@@ -10,6 +10,7 @@ import {
   formatSavedLabel,
   getContentPreview,
   getDashboardGreeting,
+  getDashboardTagline,
   getFirstName,
   getMatchingNotes,
   getSpreadIndexForNote,
@@ -219,7 +220,7 @@ test('buildChecklistHtml escapes HTML safely and getContentPreview strips tags',
   assert.equal(preview, 'Hello Folio world');
 });
 
-test('dashboard greeting switches from Hello on first visit to Welcome back after visit is recorded', () => {
+test('dashboard greeting and tagline match the existing first-visit state', () => {
   const memory = new Map();
   const mockStorage = {
     getItem: (key) => (memory.has(key) ? memory.get(key) : null),
@@ -228,10 +229,18 @@ test('dashboard greeting switches from Hello on first visit to Welcome back afte
 
   assert.equal(hasVisitedDashboard('user-7', mockStorage), false);
   assert.equal(getDashboardGreeting('Iqra Amin', false), 'Hello, Iqra!');
+  assert.equal(
+    getDashboardTagline(false),
+    'A little space for every thought, idea, and plan.'
+  );
 
   markDashboardVisited('user-7', mockStorage);
   assert.equal(hasVisitedDashboard('user-7', mockStorage), true);
   assert.equal(getDashboardGreeting('Iqra Amin', true), 'Welcome back, Iqra!');
+  assert.equal(
+    getDashboardTagline(true),
+    'Ready to pick up where your ideas left off?'
+  );
 });
 
 test('notebook themes cover all 4 fixed notebooks and page grouping/spread lookup work cleanly', () => {

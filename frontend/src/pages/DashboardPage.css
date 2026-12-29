@@ -4179,3 +4179,90 @@
     transform: none;
   }
 }
+
+/* ---------- Dashboard typography polish ---------- */
+@media (min-width: 961px) {
+  .sidebar-nav-btn {
+    font-size: calc(18 * var(--s));
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.005em;
+  }
+
+  .sidebar-motto {
+    font-size: calc(25 * var(--s));
+  }
+
+  .greeting-title {
+    font-size: calc(62 * var(--f) * var(--s));
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+  }
+
+  .greeting-title.is-compact {
+    font-size: calc(49 * var(--f) * var(--s));
+  }
+
+  .greeting-title.is-very-compact {
+    font-size: calc(40 * var(--f) * var(--s));
+  }
+
+  .greeting-subtitle {
+    font-size: calc(17 * var(--f) * var(--s));
+    line-height: 1.35;
+    letter-spacing: 0.005em;
+  }
+
+  .section-title-heading {
+    font-size: calc(40 * var(--s));
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+  }
+
+  .section-title-bar-compact .section-title-heading {
+    font-size: calc(34 * var(--s));
+  }
+
+  .scrapbook-pill-btn {
+    font-size: calc(19 * var(--s));
+    font-weight: 500;
+  }
+
+  .quick-action-card {
+    font-size: calc(19 * var(--s));
+    font-weight: 500;
+  }
+}
+
+.notebook-empty-title {
+  font-size: 1.32rem;
+  line-height: 1.2;
+}
+
+.notebook-empty-copy {
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 680px) {
+  .greeting-title,
+  .greeting-title.is-compact,
+  .greeting-title.is-very-compact {
+    font-size: clamp(1.65rem, 6.5vw, 2.1rem);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+
+  .greeting-subtitle {
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .section-title-heading,
+  .section-title-bar-compact .section-title-heading {
+    font-size: 1.75rem;
+    line-height: 1.12;
+  }
+}

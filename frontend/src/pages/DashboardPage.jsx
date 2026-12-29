@@ -11,6 +11,7 @@ import {
   buildChecklistHtml,
   getAllNotebooks,
   getDashboardGreeting,
+  getDashboardTagline,
   getFirstName,
   getMatchingNotes,
   hasVisitedDashboard,
@@ -87,6 +88,7 @@ export function DashboardPage({ onNavigate }) {
       ? visitRecord.isReturning
       : hasVisitedDashboard(userId);
   const greetingText = getDashboardGreeting(user?.fullName, isReturningVisitor);
+  const greetingTagline = getDashboardTagline(isReturningVisitor);
 
   const [notesRecord, setNotesRecord] = useState(() => ({
     ownerId: userId,
@@ -682,6 +684,7 @@ export function DashboardPage({ onNavigate }) {
 
           <DashboardHeader
             greetingText={greetingText}
+            greetingTagline={greetingTagline}
             avatarInitial={avatarInitial}
             user={user}
             notes={notes}

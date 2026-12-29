@@ -347,6 +347,12 @@ export function getDashboardGreeting(fullName, isReturningVisitor) {
     : `Hello, ${firstName}!`;
 }
 
+export function getDashboardTagline(isReturningVisitor) {
+  return isReturningVisitor
+    ? 'Ready to pick up where your ideas left off?'
+    : 'A little space for every thought, idea, and plan.';
+}
+
 export function buildChecklistHtml(items) {
   const cleaned = items
     .map((item) => ({
