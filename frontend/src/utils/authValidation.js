@@ -22,9 +22,12 @@ export function validateEmailField(rawEmail) {
     return 'Please enter a valid email address.';
   }
 
+  if (rawEmail.trim().length === 0) {
+    return 'Please enter a valid email address.';
+  }
+
   const normalized = rawEmail.trim().toLowerCase();
   if (
-    normalized.length === 0 ||
     normalized.length > MAX_EMAIL_LENGTH ||
     hasControlChars(normalized) ||
     !EMAIL_PATTERN.test(normalized)
@@ -58,12 +61,38 @@ export function validateFullNameField(rawFullName) {
   return '';
 }
 
+export const STRENGTH_LABELS = ['', 'Weak', 'Fair', 'Good', 'Strong'];
+
+export function scorePassword(password) {
+  if (typeof password !== 'string' || password.length === 0) {
+    return 0;
+  }
+
+  const charCount = Array.from(password).length;
+  if (password.trim().length === 0 || charCount < 12) {
+    return 1;
+  }
+  if (charCount < MIN_PASSWORD_LENGTH) {
+    return 2;
+  }
+
+  const hasLowerAndUpper = /[a-z]/.test(password) && /[A-Z]/.test(password);
+  const hasDigitAndSymbol = /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
+  if (charCount >= 20 || (hasLowerAndUpper && hasDigitAndSymbol)) {
+    return 4;
+  }
+
+  return 3;
+}
+
 export function validatePasswordField(
   password,
   { enforcePolicy = false } = {}
 ) {
   if (typeof password !== 'string' || password.length === 0) {
-    return 'Please create a password.';
+    return enforcePolicy
+      ? 'Create a password to protect your notes.'
+      : 'Password is required.';
   }
 
   if (textEncoder.encode(password).length > MAX_PASSWORD_BYTES) {
@@ -83,7 +112,12 @@ export function validatePasswordField(
   return '';
 }
 
-export function validateRegisterForm({ fullName, email, password }) {
+export function validateRegisterForm({
+  fullName,
+  email,
+  password,
+  confirmPassword,
+}) {
   const errors = {};
 
   const fullNameError = validateFullNameField(fullName);
@@ -91,7 +125,10 @@ export function validateRegisterForm({ fullName, email, password }) {
     errors.fullName = fullNameError;
   }
 
-  const emailError = validateEmailField(email);
+  const emailError =
+    typeof email === 'string' && email.trim().length === 0
+      ? 'Please enter your email address.'
+      : validateEmailField(email);
   if (emailError) {
     errors.email = emailError;
   }
@@ -99,6 +136,12 @@ export function validateRegisterForm({ fullName, email, password }) {
   const passwordError = validatePasswordField(password, { enforcePolicy: true });
   if (passwordError) {
     errors.password = passwordError;
+  }
+
+  if (typeof confirmPassword !== 'string' || confirmPassword.length === 0) {
+    errors.confirmPassword = 'Please re-enter your password.';
+  } else if (confirmPassword !== password) {
+    errors.confirmPassword = 'Passwords do not match.';
   }
 
   return errors;
