@@ -8,6 +8,7 @@ import apiClient, {
   logoutAfterPendingRefresh,
   runWithAuthRefreshLock,
 } from './apiClient.js';
+import { shouldShowSessionCheckError } from '../context/authOperation.js';
 
 function createLockManager() {
   let lockTail = Promise.resolve();
@@ -382,4 +383,169 @@ test('network failure from refresh does not expire the session', async () => {
     (config) => new AxiosError('Network Error', 'ERR_NETWORK', config),
     false
   );
+});
+
+test('a transient failure on retried /api/auth/me keeps the refreshed session usable', async () => {
+  const restoredUsers = [];
+  const expiredEvents = [];
+  const restoredUser = { id: 'restored-user' };
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionRefreshed: (user) => restoredUsers.push(user),
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+  const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager(createLockManager());
+  let meAttempts = 0;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/auth/me') {
+      meAttempts += 1;
+      if (meAttempts === 1) throw unauthorized(config);
+      throw httpFailure(config, 500);
+    }
+    if (config.url === '/api/auth/refresh') {
+      return makeResponse(config, { user: restoredUser });
+    }
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    await assert.rejects(
+      apiClient.get('/api/auth/me'),
+      (error) => error.response?.status === 500
+    );
+    assert.equal(meAttempts, 2);
+    assert.deepEqual(restoredUsers, [restoredUser]);
+    assert.deepEqual(expiredEvents, []);
+    assert.equal(
+      shouldShowSessionCheckError({ response: { status: 500 } }, restoredUsers[0] !== null),
+      false
+    );
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
+  }
+});
+
+test('a valid /api/auth/me response restores the dashboard session without a loading error', async () => {
+  const restoredUser = { id: 'dashboard-user' };
+  const previousAdapter = apiClient.defaults.adapter;
+  let meAttempts = 0;
+  let refreshAttempts = 0;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/auth/me') {
+      meAttempts += 1;
+      return makeResponse(config, { user: restoredUser });
+    }
+    if (config.url === '/api/auth/refresh') {
+      refreshAttempts += 1;
+      return makeResponse(config, { user: restoredUser });
+    }
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    const response = await apiClient.get('/api/auth/me');
+    assert.deepEqual(response.data.user, restoredUser);
+    assert.equal(meAttempts, 1);
+    assert.equal(refreshAttempts, 0);
+    assert.equal(shouldShowSessionCheckError(null, response.data.user !== null), false);
+  } finally {
+    apiClient.defaults.adapter = previousAdapter;
+  }
+});
+
+test('an expired /api/auth/me and refresh session redirects through session expiry', async () => {
+  const expiredEvents = [];
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+  const previousAdapter = apiClient.defaults.adapter;
+  const restoreLockManager = installTestLockManager(createLockManager());
+  let meAttempts = 0;
+  let refreshAttempts = 0;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/auth/me') {
+      meAttempts += 1;
+      throw unauthorized(config);
+    }
+    if (config.url === '/api/auth/refresh') {
+      refreshAttempts += 1;
+      throw unauthorized(config);
+    }
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    await assert.rejects(
+      apiClient.get('/api/auth/me'),
+      (error) => error.response?.status === 401
+    );
+    assert.equal(meAttempts, 1);
+    assert.equal(refreshAttempts, 1);
+    assert.deepEqual(expiredEvents, ['expired']);
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+    restoreLockManager();
+  }
+});
+
+test('stale requests from a previous session cannot trigger refresh or expire the new session', async () => {
+  const expiredEvents = [];
+  let protectedAttempts = 0;
+  let refreshAttempts = 0;
+  let markRequestStarted;
+  let releaseResponse;
+  const requestStarted = new Promise((resolve) => {
+    markRequestStarted = resolve;
+  });
+  const responseGate = new Promise((resolve) => {
+    releaseResponse = resolve;
+  });
+
+  const restoreHandlers = configureAuthInterceptor({
+    onSessionExpired: () => expiredEvents.push('expired'),
+  });
+
+  const previousAdapter = apiClient.defaults.adapter;
+
+  apiClient.defaults.adapter = async (config) => {
+    if (config.url === '/api/private') {
+      protectedAttempts += 1;
+      markRequestStarted();
+      await responseGate;
+      throw unauthorized(config);
+    }
+
+    if (config.url === '/api/auth/refresh') {
+      refreshAttempts += 1;
+      return makeResponse(config);
+    }
+
+    throw new Error(`Unexpected request: ${config.url}`);
+  };
+
+  try {
+    const staleRequest = apiClient.get('/api/private');
+
+    await requestStarted;
+    advanceAuthSessionVersion();
+    releaseResponse();
+
+    await assert.rejects(
+      staleRequest,
+      (error) => axios.isAxiosError(error)
+    );
+
+    assert.equal(protectedAttempts, 1);
+    assert.equal(refreshAttempts, 0);
+    assert.deepEqual(expiredEvents, []);
+  } finally {
+    restoreHandlers();
+    apiClient.defaults.adapter = previousAdapter;
+  }
 });

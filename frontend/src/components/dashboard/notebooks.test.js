@@ -1,6 +1,7 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEFAULT_SEARCH_STATE,
   NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_THEME_PALETTES,
   NOTE_MOODS,
@@ -13,12 +14,16 @@ import {
   getDashboardTagline,
   getFirstName,
   getMatchingNotes,
+  getSearchViewState,
   getSpreadIndexForNote,
   groupAndFilterNotebookNotes,
   hasVisitedDashboard,
   loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
+  resetDashboardSearch,
+  markNoteDeleted,
+  mergeFetchedNotes,
   resolveNoteNotebookId,
   saveNoteMetaMap,
   saveWorkspaceState,
@@ -320,4 +325,75 @@ test('note metadata storage safely persists mood, pinned, fav, and valid image d
       photo: 'data:image/jpeg;base64,/9j/4AAQ',
     },
   });
+});
+
+
+test('fetched notes preserve current notes, normalize IDs, deduplicate pages, and omit deleted notes', () => {
+  const currentNotes = [
+    { id: 1, title: 'Existing' },
+    { id: 3, title: 'Kept current note' },
+  ];
+  const fetchedNotes = [
+    { id: '1', title: 'Duplicate' },
+    { id: 2, title: 'New note' },
+    { id: '2', title: 'Duplicate page' },
+    { id: '4', title: 'Deleted note' },
+  ];
+  const deletedIds = new Set();
+  markNoteDeleted(deletedIds, '4');
+
+  assert.deepEqual(
+    mergeFetchedNotes(currentNotes, fetchedNotes, deletedIds),
+    [currentNotes[0], currentNotes[1], fetchedNotes[1]]
+  );
+});
+
+test('plain-text angle brackets remain visible in note previews and searchable', () => {
+  const content = 'Buy watercolor paper <A4>';
+
+  assert.equal(getContentPreview(content), content);
+  assert.equal(
+    getMatchingNotes(
+      [{ id: '1', title: 'Supplies', content }],
+      'A4',
+      [{ id: 'notes', name: 'Notes' }],
+      {},
+      new Set(['notes'])
+    ).length,
+    1
+  );
+});
+
+
+
+
+test('getSearchViewState separates idle, error, loading, empty, and results states', () => {
+  const state = (normalizedQuery, notesError, isLoadingNotes, matchingCount) =>
+    getSearchViewState({ normalizedQuery, notesError, isLoadingNotes, matchingCount });
+
+  assert.equal(state('', '', false, 0), 'idle');
+  assert.equal(state('coffee', 'Network error', false, 0), 'error');
+  assert.equal(state('coffee', '', true, 0), 'loading');
+  assert.equal(state('missing', '', false, 0), 'empty');
+  assert.equal(state('coffee', '', false, 2), 'results');
+});
+
+test('resetDashboardSearch clears query, filter, and sort to starter defaults', () => {
+  let state = {
+    searchQuery: 'nonexistent note',
+    notebookFilter: 'with-entries',
+    notebookSort: 'count',
+  };
+
+  resetDashboardSearch({
+    setSearchQuery: value => { state = { ...state, searchQuery: value }; },
+    setNotebookFilter: value => { state = { ...state, notebookFilter: value }; },
+    setNotebookSort: value => { state = { ...state, notebookSort: value }; },
+  });
+
+  assert.deepEqual(state, DEFAULT_SEARCH_STATE);
+  assert.deepEqual(
+    STARTER_NOTEBOOK_DEFINITIONS.map(notebook => notebook.name),
+    ['Notes', 'Planner', 'Personal', 'Magical']
+  );
 });

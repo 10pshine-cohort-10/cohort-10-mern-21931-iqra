@@ -1,5 +1,11 @@
 import axios from 'axios';
 
+/**
+ * @typedef {import('axios').InternalAxiosRequestConfig & {
+ *   _authSessionVersion?: number
+ * }} AuthSessionRequestConfig
+ */
+
 const API_BASE_URL = (
   import.meta.env?.VITE_API_BASE_URL || 'http://localhost:5000'
 ).replace(/\/+$/, '');
@@ -183,6 +189,16 @@ function logoutAfterPendingRefresh(logoutRequest) {
   return logoutPromise;
 }
 
+apiClient.interceptors.request.use(
+  /** @param {AuthSessionRequestConfig} config */
+  (config) => {
+    if (!isRefreshExcludedRequest(config)) {
+      config._authSessionVersion = authSessionVersion;
+    }
+    return config;
+  }
+);
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -194,6 +210,10 @@ apiClient.interceptors.response.use(
     const status = error?.response?.status;
 
     if (status !== 401 || !originalRequest) {
+      return Promise.reject(error);
+    }
+
+    if (originalRequest._authSessionVersion !== authSessionVersion) {
       return Promise.reject(error);
     }
 

@@ -1,3 +1,5 @@
+import { FolioLogo } from './FolioLogo';
+
 export function AuthLayout({
   eyebrow,
   title,
@@ -10,8 +12,7 @@ export function AuthLayout({
       <div className="auth-grid">
         <aside className="auth-aside" aria-label="Workspace overview">
           <div className="brand-mark">
-            <span className="brand-dot" aria-hidden="true" />
-            <span className="brand-name">Folio Notes</span>
+            <FolioLogo className="brand-logo" />
           </div>
           <h1 className="aside-headline">
             A calm desk for thoughts worth keeping.

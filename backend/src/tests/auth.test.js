@@ -5,7 +5,16 @@ const request = require('supertest');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 
+const originalRefreshRateLimitMax = process.env.REFRESH_RATE_LIMIT_MAX;
+process.env.REFRESH_RATE_LIMIT_MAX = '60';
+
 const app = require('../app');
+
+if (originalRefreshRateLimitMax === undefined) {
+  delete process.env.REFRESH_RATE_LIMIT_MAX;
+} else {
+  process.env.REFRESH_RATE_LIMIT_MAX = originalRefreshRateLimitMax;
+}
 const pool = require('../config/database');
 const userModel = require('../models/user.model');
 const refreshTokenModel = require('../models/refreshToken.model');
@@ -703,7 +712,6 @@ describe('Local User Authentication', function () {
   describe('Refresh rate-limit configuration', function () {
     it('uses the default only when unset and rejects invalid configured limits', function () {
       this.timeout(10000);
-
       const middlewarePath = path.resolve(
         __dirname,
         '../middleware/rateLimit.middleware.js'

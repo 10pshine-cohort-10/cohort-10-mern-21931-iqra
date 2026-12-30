@@ -4,7 +4,7 @@ import {
   SearchIcon,
   SlidersIcon,
 } from './DashboardIcons';
-import { getContentPreview } from './notebooks';
+import { getContentPreview, getSearchViewState } from './notebooks';
 
 const FILTER_OPTIONS = [
   { id: 'all', label: 'All notebooks' },
@@ -33,7 +33,15 @@ export function DashboardSearch({
   notesError,
   isLoadingNotes,
   onSelectNote,
+  onResetSearch,
 }) {
+  const searchViewState = getSearchViewState({
+    normalizedQuery,
+    notesError,
+    isLoadingNotes,
+    matchingCount: matchingNotes.length,
+  });
+
   return (
     <>
       <div className="search-controls-row">
@@ -132,19 +140,29 @@ export function DashboardSearch({
             <i className="section-title-rule" aria-hidden="true" />
           </div>
           {notesError ? (
-            <p className="notebook-empty-copy" role="status">
+            <p className="notebook-empty-copy search-status-copy" role="status">
               Search is unavailable until your notes finish loading.
             </p>
           ) : isLoadingNotes ? (
-            <p className="notebook-empty-copy" role="status">
+            <p className="notebook-empty-copy search-status-copy" role="status">
               Searching your notes…
             </p>
-          ) : matchingNotes.length === 0 ? (
-            <p className="notebook-empty-copy" role="status">
-              No notes found.
-            </p>
+          ) : searchViewState === 'empty' ? (
+            <div className="search-empty-state" role="status">
+              <h3 className="search-empty-title">No matching notes found</h3>
+              <p className="search-empty-copy">
+                Try another search, or reset to see all your notebooks.
+              </p>
+              <button
+                type="button"
+                className="search-reset-btn"
+                onClick={onResetSearch}
+              >
+                Reset Search
+              </button>
+            </div>
           ) : (
-            <div className="search-results-list">
+            <div className={`search-results-list ${matchingNotes.length === 1 ? 'is-single-result' : ''}`}>
               {matchingNotes.map((note) => (
                 <button
                   key={note.id}

@@ -108,6 +108,7 @@ export function LogoRibbon() {
           -6 * (1 - k)
         );
       } else {
+        box.current.style.setProperty('--reveal', '110%');
         place(REST[0], REST[1]);
         running.current = false;
         return;

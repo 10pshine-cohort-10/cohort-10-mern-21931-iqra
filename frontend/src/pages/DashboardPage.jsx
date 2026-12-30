@@ -17,6 +17,7 @@ import {
   hasVisitedDashboard,
   loadWorkspaceState,
   markDashboardVisited,
+  resetDashboardSearch,
   resolveNoteNotebookId,
   saveWorkspaceState,
 } from '../components/dashboard/notebooks';
@@ -28,6 +29,10 @@ import { DashboardModals } from '../components/dashboard/DashboardModals';
 import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
 import { removeDeletedNote } from '../components/dashboard/noteDeletion';
+import {
+  markNoteDeleted,
+  mergeFetchedNotes,
+} from '../components/dashboard/notebookHelpers';
 import plateTopL from '../assets/dashboard/plate-top-L.jpg';
 import plateTopM from '../assets/dashboard/plate-top-M.jpg';
 import plateTopR from '../assets/dashboard/plate-top-R.jpg';
@@ -177,10 +182,17 @@ export function DashboardPage({ onNavigate }) {
 
   const pageRef = useRef(null);
   const notesRequestVersion = useRef(0);
+  const currentUserIdRef = useRef(userId);
+  const deletedNoteIdsRef = useRef({ ownerId: userId, ids: new Set() });
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
 
   useStretch(pageRef);
+
+  useLayoutEffect(() => {
+    currentUserIdRef.current = userId;
+    deletedNoteIdsRef.current = { ownerId: userId, ids: new Set() };
+  }, [userId]);
 
   useEffect(() => {
     if (userId) {
@@ -214,49 +226,89 @@ export function DashboardPage({ onNavigate }) {
       const pageSize = 100;
       const collected = [];
       let offset = 0;
+      let total = Infinity;
+      let observedDeletionCount =
+        deletedNoteIdsRef.current.ownerId === userId
+          ? deletedNoteIdsRef.current.ids.size
+          : 0;
 
-      while (true) {
+      while (offset < total) {
         const data = await getNotes({ limit: pageSize, offset });
+        const currentDeletionCount =
+          deletedNoteIdsRef.current.ownerId === userId
+            ? deletedNoteIdsRef.current.ids.size
+            : 0;
+
+        if (currentDeletionCount !== observedDeletionCount) {
+          collected.length = 0;
+          offset = 0;
+          total = Infinity;
+          observedDeletionCount = currentDeletionCount;
+          continue;
+        }
+
         const batch = Array.isArray(data?.notes) ? data.notes : [];
         collected.push(...batch);
-        const total = Number(data?.pagination?.total);
-        if (
-          batch.length < pageSize ||
-          (Number.isFinite(total) && collected.length >= total)
-        ) {
+        total = Number(data?.pagination?.total ?? collected.length);
+        offset += batch.length;
+
+        if (batch.length === 0 || batch.length < pageSize) {
           break;
         }
-        offset += batch.length;
       }
 
       return collected;
     }
 
-    loadAllNotes()
-      .then((allNotes) => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
-          setNotes(allNotes);
-          setNotesRequestState({ ownerId: userId, isLoading: true, error: '' });
+    async function runLoad() {
+      try {
+        const allNotes = await loadAllNotes();
+
+        if (
+          !isCurrent ||
+          currentUserIdRef.current !== userId ||
+          requestVersion !== notesRequestVersion.current
+        ) {
+          return;
         }
-      })
-      .catch((error) => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
+
+        const deletedIds =
+          deletedNoteIdsRef.current.ownerId === userId
+            ? deletedNoteIdsRef.current.ids
+            : new Set();
+
+        setNotes((current) =>
+          mergeFetchedNotes(current, allNotes, deletedIds)
+        );
+        setNotesRequestState({ ownerId: userId, isLoading: true, error: '' });
+      } catch (error) {
+        if (
+          isCurrent &&
+          currentUserIdRef.current === userId &&
+          requestVersion === notesRequestVersion.current
+        ) {
           setNotesRequestState({
             ownerId: userId,
             isLoading: true,
             error: getApiErrorMessage(error, 'Unable to load your notes right now.'),
           });
         }
-      })
-      .finally(() => {
-        if (isCurrent && requestVersion === notesRequestVersion.current) {
+      } finally {
+        if (
+          isCurrent &&
+          currentUserIdRef.current === userId &&
+          requestVersion === notesRequestVersion.current
+        ) {
           setNotesRequestState((current) =>
             current.ownerId === userId
               ? { ...current, isLoading: false }
               : current
           );
         }
-      });
+      }
+    }
+
+    runLoad();
 
     return () => {
       isCurrent = false;
@@ -310,6 +362,15 @@ export function DashboardPage({ onNavigate }) {
     }
     return grouped;
   }, [allNotebooks, notes, workspaceState.noteNotebookMap, validNotebookIds]);
+
+  const handleResetSearch = () => {
+    resetDashboardSearch({
+      setSearchQuery,
+      setNotebookFilter,
+      setNotebookSort,
+    });
+    setOpenMenu(null);
+  };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -525,6 +586,16 @@ export function DashboardPage({ onNavigate }) {
   async function handleDeleteNote(noteId) {
     try {
       await deleteNote(noteId);
+
+      if (currentUserIdRef.current !== userId) return;
+
+      const deletedNoteIds =
+        deletedNoteIdsRef.current.ownerId === userId
+          ? deletedNoteIdsRef.current.ids
+          : new Set();
+
+      markNoteDeleted(deletedNoteIds, noteId);
+      deletedNoteIdsRef.current = { ownerId: userId, ids: deletedNoteIds };
       setNotes((current) => removeDeletedNote(current, noteId));
       if (String(editingNoteId) === String(noteId)) {
         setEditingNoteId(null);
@@ -810,6 +881,7 @@ export function DashboardPage({ onNavigate }) {
                 matchingNotes={matchingNotes}
                 notesError={notesError}
                 isLoadingNotes={isLoadingNotes}
+                onResetSearch={handleResetSearch}
                 onSelectNote={(notebookId, noteId = null) => {
                   setNotebookFromRect(getShelfCardRect(notebookId));
                   setNotebookCreateMode(null);
@@ -825,11 +897,7 @@ export function DashboardPage({ onNavigate }) {
                   openingNotebookId={openingNotebookId}
                   sectionRef={notebooksSectionRef}
                   onOpenNotebook={handleOpenNotebook}
-                  onResetFilters={() => {
-                    setSearchQuery('');
-                    setNotebookFilter('all');
-                    setNotebookSort('default');
-                  }}
+                  onResetFilters={handleResetSearch}
                 />
               )}
               <QuickActions

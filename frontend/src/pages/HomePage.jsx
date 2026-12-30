@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
 import { useAuth } from '../context/auth-context';
+import { FolioLogo } from '../components/FolioLogo';
 
 export function HomePage({ onNavigate, notice = '' }) {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading, logout, sessionNotice } = useAuth();
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -48,8 +49,7 @@ export function HomePage({ onNavigate, notice = '' }) {
     <div className="home-shell">
       <header className="topbar">
         <div className="brand-mark">
-          <span className="brand-dot" aria-hidden="true" />
-          <span className="brand-name">Folio Notes</span>
+          <FolioLogo className="brand-logo" />
         </div>
 
         <nav className="topbar-actions" aria-label="Account navigation">
@@ -100,9 +100,15 @@ export function HomePage({ onNavigate, notice = '' }) {
           </div>
         )}
 
-        {logoutError && (
+        {logoutError && !sessionNotice && (
           <div className="alert alert-error" role="alert">
             {logoutError}
+          </div>
+        )}
+
+        {sessionNotice && sessionNotice !== notice && (
+          <div className="alert alert-error" role="alert">
+            {sessionNotice}
           </div>
         )}
 

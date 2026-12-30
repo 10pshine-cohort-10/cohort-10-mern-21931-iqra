@@ -308,6 +308,13 @@ export function getReadableText(content) {
     return '';
   }
 
+  // Only parse markup when it contains tags used by the rich-text editor.
+  const containsHtml = /<\/?(?:p|div|br|strong|b|em|i|u|s|ul|ol|li|h[1-6]|a|span|blockquote|pre|code|hr|input|label|mark|sup|sub)(?:\s|\/?>)/i.test(content);
+
+  if (!containsHtml) {
+    return content.replace(/\s+/g, ' ').trim();
+  }
+
   if (typeof DOMParser !== 'undefined') {
     const parsedContent = new DOMParser().parseFromString(content, 'text/html');
     return (parsedContent.body.textContent || '').replace(/\s+/g, ' ').trim();
@@ -472,4 +479,59 @@ export function formatSavedLabel(timestamp, now = Date.now()) {
     hour: 'numeric',
     minute: '2-digit',
   })}`;
+}
+
+export function mergeFetchedNotes(currentNotes, fetchedNotes, deletedNoteIds = new Set()) {
+  const retainedNotes = currentNotes.filter(
+    (note) => !deletedNoteIds.has(String(note.id))
+  );
+  const knownIds = new Set(retainedNotes.map((note) => String(note.id)));
+  const additions = [];
+
+  for (const note of fetchedNotes) {
+    const normalizedId = String(note.id);
+    if (deletedNoteIds.has(normalizedId) || knownIds.has(normalizedId)) {
+      continue;
+    }
+
+    knownIds.add(normalizedId);
+    additions.push(note);
+  }
+
+  return [...retainedNotes, ...additions];
+}
+
+export function markNoteDeleted(deletedNoteIds, noteId) {
+  const normalizedId = String(noteId);
+  deletedNoteIds.add(normalizedId);
+  return normalizedId;
+}
+
+
+export const DEFAULT_SEARCH_STATE = {
+  searchQuery: '',
+  notebookFilter: 'all',
+  notebookSort: 'default',
+};
+
+export function getSearchViewState({
+  normalizedQuery,
+  notesError,
+  isLoadingNotes,
+  matchingCount,
+}) {
+  if (!normalizedQuery) return 'idle';
+  if (notesError) return 'error';
+  if (isLoadingNotes) return 'loading';
+  return matchingCount === 0 ? 'empty' : 'results';
+}
+
+export function resetDashboardSearch({
+  setSearchQuery,
+  setNotebookFilter,
+  setNotebookSort,
+}) {
+  setSearchQuery(DEFAULT_SEARCH_STATE.searchQuery);
+  setNotebookFilter(DEFAULT_SEARCH_STATE.notebookFilter);
+  setNotebookSort(DEFAULT_SEARCH_STATE.notebookSort);
 }

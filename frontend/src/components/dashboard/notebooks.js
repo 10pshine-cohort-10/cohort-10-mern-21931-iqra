@@ -3,6 +3,7 @@ import coverPlanner from '../../assets/dashboard/nb-planner.png';
 import coverPersonal from '../../assets/dashboard/nb-personal.png';
 import coverMagical from '../../assets/dashboard/nb-magical.png';
 import {
+  DEFAULT_SEARCH_STATE,
   NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_TAB_COLORS,
   NOTEBOOK_THEME_PALETTES,
@@ -19,6 +20,7 @@ import {
   getMatchingNotes,
   getNoteDateGroupLabel,
   getReadableText,
+  getSearchViewState,
   getSpreadIndexForNote,
   groupAndFilterNotebookNotes,
   hasVisitedDashboard,
@@ -26,6 +28,7 @@ import {
   loadWorkspaceState,
   markDashboardVisited,
   readPolaroidImageFile,
+  resetDashboardSearch,
   resolveNoteNotebookId,
   saveNoteMetaMap,
   saveWorkspaceState,
@@ -48,6 +51,7 @@ export function getAllNotebooks() {
 }
 
 export {
+  DEFAULT_SEARCH_STATE,
   NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_TAB_COLORS,
   NOTE_MOODS,
@@ -62,6 +66,7 @@ export {
   getMatchingNotes,
   getNoteDateGroupLabel,
   getReadableText,
+  getSearchViewState,
   getSpreadIndexForNote,
   groupAndFilterNotebookNotes,
   hasVisitedDashboard,
@@ -69,6 +74,7 @@ export {
   loadWorkspaceState,
   markDashboardVisited,
   readPolaroidImageFile,
+  resetDashboardSearch,
   resolveNoteNotebookId,
   saveNoteMetaMap,
   saveWorkspaceState,
