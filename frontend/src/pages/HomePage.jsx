@@ -100,9 +100,9 @@ export function HomePage({ onNavigate, notice = '' }) {
           </div>
         )}
 
-        {(logoutError || sessionNotice) && (
+        {logoutError && (
           <div className="alert alert-error" role="alert">
-            {logoutError || sessionNotice}
+            {logoutError}
           </div>
         )}
 

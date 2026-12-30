@@ -83,20 +83,6 @@ export function DashboardPage({ onNavigate }) {
     ? notesRequestState.isLoading
     : Boolean(userId);
   const notesError = requestStateIsCurrent ? notesRequestState.error : '';
-  const setNotesError = useCallback((error) => {
-    setNotesRequestState((current) => ({
-      ownerId: userId,
-      isLoading: current.ownerId === userId ? current.isLoading : Boolean(userId),
-      error,
-    }));
-  }, [userId]);
-  const setIsLoadingNotes = useCallback((isLoading) => {
-    setNotesRequestState((current) => ({
-      ownerId: userId,
-      isLoading,
-      error: current.ownerId === userId ? current.error : '',
-    }));
-  }, [userId]);
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -190,9 +176,23 @@ export function DashboardPage({ onNavigate }) {
         const limit = 100;
         let offset = 0;
         let total = Infinity;
+        let observedDeletionCount = deletedNoteIdsRef.current.ids.size;
 
         while (offset < total) {
           const data = await getNotes({ limit, offset });
+          const currentDeletionCount =
+            deletedNoteIdsRef.current.ownerId === userId
+              ? deletedNoteIdsRef.current.ids.size
+              : 0;
+
+          if (currentDeletionCount !== observedDeletionCount) {
+            allNotes.length = 0;
+            offset = 0;
+            total = Infinity;
+            observedDeletionCount = currentDeletionCount;
+            continue;
+          }
+
           const pageNotes = Array.isArray(data?.notes) ? data.notes : [];
 
           allNotes.push(...pageNotes);
@@ -418,8 +418,6 @@ export function DashboardPage({ onNavigate }) {
         submit: () => createNote(payload),
         onSuccess: (data) => {
           setNotes((current) => [data.note, ...current]);
-          setNotesError('');
-          setIsLoadingNotes(false);
           setWorkspaceState((prev) => ({
             ...prev,
             noteNotebookMap: {
@@ -477,8 +475,6 @@ export function DashboardPage({ onNavigate }) {
         submit: () => createNote({ title, content: htmlContent }),
         onSuccess: (data) => {
           setNotes((current) => [data.note, ...current]);
-          setNotesError('');
-          setIsLoadingNotes(false);
           setWorkspaceState((prev) => ({
             ...prev,
             noteNotebookMap: {
