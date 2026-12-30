@@ -43,7 +43,7 @@ import {
 import './DashboardPage.css';
 
 export function DashboardPage({ onNavigate }) {
-  const { user, logout } = useAuth();
+  const { user, logout, sessionNotice } = useAuth();
   const userId = user?.id;
   const firstName = getFirstName(user?.fullName);
   const avatarInitial = firstName.charAt(0).toUpperCase();
@@ -697,9 +697,9 @@ export function DashboardPage({ onNavigate }) {
 
           <div className="dashboard-content-container">
 
-          {logoutError && (
+          {(logoutError || sessionNotice) && (
             <div className="scrapbook-alert" role="alert">
-              {logoutError}
+              {logoutError || sessionNotice}
             </div>
           )}
 
