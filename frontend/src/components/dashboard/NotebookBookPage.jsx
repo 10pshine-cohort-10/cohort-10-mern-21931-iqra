@@ -9,6 +9,7 @@ import {
 } from './noteRichText';
 import { formatFullNoteDate, readPolaroidImageFile } from './notebooks';
 import styles from './NotebookBook.module.css';
+import { shouldClearSubmittedDraft } from './notebookHelpers';
 
 function SvgIcon({ children, on = false }) {
   return (
@@ -76,11 +77,19 @@ export function NotebookBookPage({
   onDiscardDraft,
   onDirtyChange,
   onAskDelete,
+  draft,
+  onDraftChange,
 }) {
-  const [title, setTitle] = useState(note.title || '');
-  const [dirty, setDirty] = useState(false);
+  const initialTitle = draft?.title ?? note.title ?? '';
+  const initialHtml = draft?.html ?? prepareHtmlForTipTap(note.content || '');
+  const [title, setTitle] = useState(initialTitle);
+  const [dirty, setDirty] = useState(() =>
+    initialTitle.trim() !== (note.title || '').trim() ||
+    serializeTipTapHtml(initialHtml) !==
+      serializeTipTapHtml(prepareHtmlForTipTap(note.content || ''))
+  );
   const [isEmptyBody, setIsEmptyBody] = useState(
-    () => !serializeTipTapHtml(prepareHtmlForTipTap(note.content || ''))
+    () => !serializeTipTapHtml(initialHtml)
   );
   const [isSaving, setIsSaving] = useState(false);
   const [pageError, setPageError] = useState('');
@@ -88,23 +97,26 @@ export function NotebookBookPage({
   const initialSerializedRef = useRef(
     serializeTipTapHtml(prepareHtmlForTipTap(note.content || ''))
   );
+  const initialTitleRef = useRef(note.title || '');
   const draftRef = useRef({
-    title: note.title || '',
-    html: prepareHtmlForTipTap(note.content || ''),
+    title: initialTitle,
+    html: initialHtml,
   });
-  const dirtyRef = useRef(false);
+  const dirtyRef = useRef(dirty);
+  const draftRevisionRef = useRef(0);
+  const draftKeyRef = useRef(note.id);
   const fileRef = useRef(null);
 
   const setDirtyFlag = (value) => {
     dirtyRef.current = value;
     setDirty(value);
-    onDirtyChange?.(note.id, value);
+    onDirtyChange?.(draftKeyRef.current, value);
   };
 
   const editor = useEditor(
     {
       extensions: EDITOR_EXTENSIONS,
-      content: prepareHtmlForTipTap(note.content || ''),
+      content: initialHtml,
       immediatelyRender: false,
       editorProps: {
         attributes: {
@@ -119,13 +131,15 @@ export function NotebookBookPage({
       onUpdate: ({ editor: activeEditor }) => {
         const nextHtml = activeEditor.getHTML();
         draftRef.current.html = nextHtml;
+        draftRevisionRef.current += 1;
+        onDraftChange?.(draftKeyRef.current, { ...draftRef.current });
         if (pageError) setPageError('');
 
         const serialized = serializeTipTapHtml(nextHtml);
         setIsEmptyBody(!serialized);
 
         const nextDirty =
-          draftRef.current.title.trim() !== (note.title || '').trim() ||
+          draftRef.current.title.trim() !== initialTitleRef.current.trim() ||
           serialized !== initialSerializedRef.current;
         if (dirtyRef.current !== nextDirty) setDirtyFlag(nextDirty);
       },
@@ -134,9 +148,7 @@ export function NotebookBookPage({
   );
 
   useEffect(() => {
-    return () => {
-      onDirtyChange?.(note.id, false);
-    };
+    onDirtyChange?.(note.id, dirtyRef.current);
   }, [note.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -158,12 +170,24 @@ export function NotebookBookPage({
       return;
     }
 
+    const submittedRevision = draftRevisionRef.current;
     setIsSaving(true);
     setPageError('');
     try {
-      await onSavePage(note, validation.payload);
+      const saveResult = await onSavePage(note, validation.payload);
+      if (saveResult?.id !== undefined) draftKeyRef.current = saveResult.id;
       initialSerializedRef.current = validation.payload.content;
-      setDirtyFlag(false);
+      initialTitleRef.current = validation.payload.title;
+      if (shouldClearSubmittedDraft(draftRevisionRef.current, submittedRevision)) {
+        onDraftChange?.(draftKeyRef.current, null);
+        setDirtyFlag(false);
+      } else {
+        const currentDraft = draftRef.current;
+        const stillDirty =
+          currentDraft.title.trim() !== initialTitleRef.current.trim() ||
+          serializeTipTapHtml(currentDraft.html) !== initialSerializedRef.current;
+        setDirtyFlag(stillDirty);
+      }
     } catch (err) {
       setPageError(err?.message || 'Unable to save this page right now.');
     } finally {
@@ -181,6 +205,8 @@ export function NotebookBookPage({
       title: note.title || '',
       html: restoredHtml,
     };
+    draftRevisionRef.current += 1;
+    onDraftChange?.(draftKeyRef.current, null);
     setTitle(note.title || '');
     setIsEmptyBody(!serializeTipTapHtml(restoredHtml));
     setPageError('');
@@ -335,10 +361,12 @@ export function NotebookBookPage({
               const nextTitle = e.target.value.replace(/\n/g, ' ');
               setTitle(nextTitle);
               draftRef.current.title = nextTitle;
+              draftRevisionRef.current += 1;
+              onDraftChange?.(draftKeyRef.current, { ...draftRef.current });
               if (pageError) setPageError('');
 
               const nextDirty =
-                nextTitle.trim() !== (note.title || '').trim() ||
+                nextTitle.trim() !== initialTitleRef.current.trim() ||
                 serializeTipTapHtml(draftRef.current.html) !==
                   initialSerializedRef.current;
               if (dirtyRef.current !== nextDirty) setDirtyFlag(nextDirty);

@@ -339,3 +339,9 @@
     animation: none;
   }
 }
+
+.portalPop {
+  position: fixed;
+  z-index: 150;
+  transform: none;
+}

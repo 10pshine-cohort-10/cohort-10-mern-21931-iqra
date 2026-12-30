@@ -13,6 +13,8 @@ import {
 } from '@tiptap/extension-text-style';
 import { NOTE_EDITOR_ALIGNMENTS } from './noteRichText';
 
+/** @typedef {'left' | 'center' | 'right'} NoteTextAlignment */
+
 export const TextAlign = Extension.create({
   name: 'textAlign',
   addGlobalAttributes() {
@@ -39,6 +41,7 @@ export const TextAlign = Extension.create({
   },
   addCommands() {
     return {
+      /** @param {NoteTextAlignment} alignment */
       setTextAlign:
         (alignment) =>
         ({ commands }) => {

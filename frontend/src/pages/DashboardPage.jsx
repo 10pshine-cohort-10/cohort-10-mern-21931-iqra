@@ -30,6 +30,7 @@ import { NotebookGrid } from '../components/dashboard/NotebookGrid';
 import { QuickActions } from '../components/dashboard/QuickActions';
 import { removeDeletedNote } from '../components/dashboard/noteDeletion';
 import {
+  isCurrentOwner,
   markNoteDeleted,
   mergeFetchedNotes,
 } from '../components/dashboard/notebookHelpers';
@@ -78,7 +79,7 @@ function useStretch(pageRef) {
   }, [pageRef]);
 }
 
-export function DashboardPage({ onNavigate }) {
+function DashboardPageContent({ onNavigate }) {
   const { user, logout } = useAuth();
   const userId = user?.id;
   const firstName = getFirstName(user?.fullName);
@@ -120,20 +121,6 @@ export function DashboardPage({ onNavigate }) {
     ? notesRequestState.isLoading
     : Boolean(userId);
   const notesError = requestStateIsCurrent ? notesRequestState.error : '';
-  const setNotesError = useCallback((error) => {
-    setNotesRequestState((current) => ({
-      ownerId: userId,
-      isLoading: current.ownerId === userId ? current.isLoading : Boolean(userId),
-      error,
-    }));
-  }, [userId]);
-  const setIsLoadingNotes = useCallback((isLoading) => {
-    setNotesRequestState((current) => ({
-      ownerId: userId,
-      isLoading,
-      error: current.ownerId === userId ? current.error : '',
-    }));
-  }, [userId]);
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -177,12 +164,21 @@ export function DashboardPage({ onNavigate }) {
     { id: 1, text: '', done: false },
     { id: 2, text: '', done: false },
   ]);
-  const [isSubmittingModal, setIsSubmittingModal] = useState(false);
+  const currentUserIdRef = useRef(userId);
+  const [modalSubmissionRecord, setModalSubmissionRecord] = useState({
+    ownerId: userId,
+    isSubmitting: false,
+  });
+  const isSubmittingModal =
+    modalSubmissionRecord.ownerId === userId && modalSubmissionRecord.isSubmitting;
+  const setIsSubmittingModal = (isSubmitting) => {
+    if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
+    setModalSubmissionRecord({ ownerId: userId, isSubmitting });
+  };
   const [modalError, setModalError] = useState('');
 
   const pageRef = useRef(null);
   const notesRequestVersion = useRef(0);
-  const currentUserIdRef = useRef(userId);
   const deletedNoteIdsRef = useRef({ ownerId: userId, ids: new Set() });
   const notebooksSectionRef = useRef(null);
   const openTimerRef = useRef(null);
@@ -488,10 +484,8 @@ export function DashboardPage({ onNavigate }) {
 
     try {
       const data = await createNote(payload);
-      notesRequestVersion.current += 1;
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       setNotes((current) => [data.note, ...current]);
-      setNotesError('');
-      setIsLoadingNotes(false);
       setWorkspaceState((prev) => ({
         ...prev,
         noteNotebookMap: {
@@ -505,12 +499,15 @@ export function DashboardPage({ onNavigate }) {
       setActiveModal(null);
       setNoteTitle('');
     } catch (error) {
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       throw new Error(
         getApiErrorMessage(error, 'Unable to create your note right now.'),
         { cause: error }
       );
     } finally {
-      setIsSubmittingModal(false);
+      if (isCurrentOwner(currentUserIdRef.current, userId)) {
+        setIsSubmittingModal(false);
+      }
     }
   }
 
@@ -539,10 +536,8 @@ export function DashboardPage({ onNavigate }) {
 
     try {
       const data = await createNote({ title, content: htmlContent });
-      notesRequestVersion.current += 1;
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       setNotes((current) => [data.note, ...current]);
-      setNotesError('');
-      setIsLoadingNotes(false);
       setWorkspaceState((prev) => ({
         ...prev,
         noteNotebookMap: {
@@ -553,23 +548,29 @@ export function DashboardPage({ onNavigate }) {
       setActiveModal(null);
       setNoteTitle('');
     } catch (error) {
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       setModalError(
         getApiErrorMessage(error, 'Unable to save your checklist right now.')
       );
     } finally {
-      setIsSubmittingModal(false);
+      if (isCurrentOwner(currentUserIdRef.current, userId)) {
+        setIsSubmittingModal(false);
+      }
     }
   }
 
   async function handleUpdateNote(noteId, updates) {
     try {
       const data = await updateNote(noteId, updates);
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return false;
       setNotes((current) =>
         current.map((item) =>
           String(item.id) === String(noteId) ? data.note : item
         )
       );
+      return true;
     } catch (error) {
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return false;
       throw new Error(
         getApiErrorMessage(error, 'Unable to save note changes right now.'),
         { cause: error }
@@ -578,7 +579,8 @@ export function DashboardPage({ onNavigate }) {
   }
 
   async function handleSaveEditedNote(noteId, updates) {
-    await handleUpdateNote(noteId, updates);
+    const saved = await handleUpdateNote(noteId, updates);
+    if (!saved || !isCurrentOwner(currentUserIdRef.current, userId)) return;
     setFocusedNoteId(noteId);
     setEditingNoteId(null);
   }
@@ -610,6 +612,7 @@ export function DashboardPage({ onNavigate }) {
         return { ...prev, noteNotebookMap: nextMap };
       });
     } catch (error) {
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       throw new Error(
         getApiErrorMessage(error, 'Unable to delete note right now.'),
         { cause: error }
@@ -642,10 +645,8 @@ export function DashboardPage({ onNavigate }) {
   async function handleCreateNotebookPage(notebookId, payload) {
     try {
       const data = await createNote(payload);
-      notesRequestVersion.current += 1;
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return undefined;
       setNotes((current) => [data.note, ...current]);
-      setNotesError('');
-      setIsLoadingNotes(false);
       setWorkspaceState((prev) => ({
         ...prev,
         noteNotebookMap: {
@@ -655,6 +656,7 @@ export function DashboardPage({ onNavigate }) {
       }));
       return data.note;
     } catch (error) {
+      if (!isCurrentOwner(currentUserIdRef.current, userId)) return undefined;
       throw new Error(
         getApiErrorMessage(error, 'Unable to create your note right now.'),
         { cause: error }
@@ -912,7 +914,7 @@ export function DashboardPage({ onNavigate }) {
 
       {selectedNotebook && !isCreatingNote && !editingNote && (
         <NotebookDetailView
-          key={selectedNotebook.id}
+          key={`${userId}-${selectedNotebook.id}`}
           userId={userId}
           user={user}
           avatarInitial={avatarInitial}
@@ -928,7 +930,6 @@ export function DashboardPage({ onNavigate }) {
           onLogout={handleLogout}
           isLoggingOut={isLoggingOut}
           onNavigate={onNavigate}
-          onSelectSidebar={selectSidebarDestination}
           onOpenProfile={() => {
             setSelectedNotebookId(null);
             setNotebookFromRect(null);
@@ -967,4 +968,9 @@ export function DashboardPage({ onNavigate }) {
       />
     </div>
   );
+}
+
+export function DashboardPage({ onNavigate }) {
+  const { user } = useAuth();
+  return <DashboardPageContent key={user?.id ?? 'guest'} onNavigate={onNavigate} />;
 }

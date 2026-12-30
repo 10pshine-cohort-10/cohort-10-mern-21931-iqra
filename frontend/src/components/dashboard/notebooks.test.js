@@ -24,6 +24,10 @@ import {
   resetDashboardSearch,
   markNoteDeleted,
   mergeFetchedNotes,
+  isCurrentOwner,
+  shouldClearSubmittedDraft,
+  getOwnedAccountValue,
+  collectDirtyNotebookDrafts,
   resolveNoteNotebookId,
   saveNoteMetaMap,
   saveWorkspaceState,
@@ -345,6 +349,52 @@ test('fetched notes preserve current notes, normalize IDs, deduplicate pages, an
   assert.deepEqual(
     mergeFetchedNotes(currentNotes, fetchedNotes, deletedIds),
     [currentNotes[0], currentNotes[1], fetchedNotes[1]]
+  );
+});
+
+test('initial fetch keeps notes created while the request was pending', () => {
+  const createdWhileLoading = { id: 'created-1', title: 'Newly saved page' };
+  const fetchedAtStart = [{ id: 'older-1', title: 'Existing page' }];
+
+  assert.deepEqual(
+    mergeFetchedNotes([createdWhileLoading], fetchedAtStart),
+    [createdWhileLoading, fetchedAtStart[0]]
+  );
+});
+
+test('account guards reject stale mutations and save completion preserves newer edits', () => {
+  assert.equal(isCurrentOwner('account-b', 'account-a'), false);
+  assert.equal(isCurrentOwner(42, '42'), true);
+  assert.equal(shouldClearSubmittedDraft(7, 7), true);
+  assert.equal(shouldClearSubmittedDraft(8, 7), false);
+  assert.deepEqual(
+    getOwnedAccountValue(
+      { ownerId: 'account-a', value: { favorite: true } },
+      'account-b',
+      {}
+    ),
+    {}
+  );
+});
+
+test('collects dirty drafts from notebook pages outside the visible spread', () => {
+  const notes = [
+    { id: 'note-1', title: 'Visible page' },
+    { id: 'note-3', title: 'Page on a later spread' },
+  ];
+  const draftNotes = [{ id: 'draft-4', title: '', isDraft: true }];
+  const draftEdits = {
+    'note-3': { title: 'Edited later page', html: '<p>Keep this change</p>' },
+  };
+  const dirtyMap = { 'note-3': true, 'draft-4': false };
+
+  assert.deepEqual(
+    collectDirtyNotebookDrafts(notes, draftNotes, draftEdits, dirtyMap),
+    [{
+      id: 'note-3',
+      note: notes[1],
+      draft: draftEdits['note-3'],
+    }]
   );
 });
 

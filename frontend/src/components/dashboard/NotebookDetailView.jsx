@@ -17,6 +17,10 @@ import { NoteRichToolbar } from './NoteRichToolbar';
 import { PlusIcon } from './DashboardIcons';
 import { runDeleteOnce } from './noteDeletion';
 import {
+  collectDirtyNotebookDrafts,
+  getOwnedAccountValue,
+} from './notebookHelpers';
+import {
   NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_TAB_COLORS,
   NOTE_MOODS,
@@ -25,6 +29,7 @@ import {
   loadNoteMetaMap,
   saveNoteMetaMap,
 } from './notebooks';
+import { serializeTipTapHtml, validateNoteDraft } from './noteRichText';
 import paperTexture from '../../assets/dashboard/plate-body-M.jpg';
 import bookStyles from './NotebookBook.module.css';
 import styles from './NotebookDetailView.module.css';
@@ -105,7 +110,6 @@ export function NotebookDetailView({
   onLogout,
   isLoggingOut,
   onNavigate,
-  onSelectSidebar,
   onOpenProfile,
   onBack,
   onClosed,
@@ -121,11 +125,35 @@ export function NotebookDetailView({
   const unit = single ? 1 : 2;
 
   const [draftNotes, setDraftNotes] = useState([]);
-  const [noteMetaMap, setNoteMetaMap] = useState(() => loadNoteMetaMap(userId));
+  const [draftEdits, setDraftEdits] = useState({});
+  const draftEditsRef = useRef({});
+  const createdDraftNoteIdsRef = useRef(new Map());
+  const [createdDraftNoteIds, setCreatedDraftNoteIds] = useState(() => new Map());
+  const [noteMetaRecord, setNoteMetaRecord] = useState(() => ({
+    ownerId: userId,
+    map: loadNoteMetaMap(userId),
+  }));
+  const noteMetaMap = getOwnedAccountValue(
+    { ownerId: noteMetaRecord.ownerId, value: noteMetaRecord.map },
+    userId,
+    loadNoteMetaMap(userId)
+  );
+
+  const setNoteMetaMap = useCallback((updater) => {
+    setNoteMetaRecord((current) => {
+      const currentMap = current.ownerId === userId
+        ? current.map
+        : loadNoteMetaMap(userId);
+      const nextMap = typeof updater === 'function' ? updater(currentMap) : updater;
+      return { ownerId: userId, map: nextMap };
+    });
+  }, [userId]);
 
   useEffect(() => {
-    saveNoteMetaMap(userId, noteMetaMap);
-  }, [userId, noteMetaMap]);
+    if (noteMetaRecord.ownerId === userId) {
+      saveNoteMetaMap(userId, noteMetaRecord.map);
+    }
+  }, [userId, noteMetaRecord]);
 
   // Merge per-user metadata (mood, pinned, fav, photo) onto backend notes.
   // Sorted oldest -> newest (matching Claude's useNotes.js) so a notebook reads like a diary and new pages stay at the end.
@@ -135,7 +163,13 @@ export function NotebookDetailView({
       const tb = new Date(b.createdAt || b.updatedAt || 0).getTime() || 0;
       return ta - tb;
     });
-    const base = [...sortedSaved, ...draftNotes];
+    const pendingCreatedIds = new Set(
+      [...createdDraftNoteIds.values()].map(String)
+    );
+    const base = [
+      ...sortedSaved.filter((item) => !pendingCreatedIds.has(String(item.id))),
+      ...draftNotes,
+    ];
     return base.map((item) => {
       const meta = noteMetaMap[String(item.id)] || {};
       return {
@@ -146,7 +180,7 @@ export function NotebookDetailView({
         photo: meta.photo !== undefined ? meta.photo : item.photo || null,
       };
     });
-  }, [notes, draftNotes, noteMetaMap]);
+  }, [notes, draftNotes, noteMetaMap, createdDraftNoteIds]);
 
   const maxSpread = Math.max(0, Math.ceil(visibleNotes.length / unit) - 1);
   const [spread, setSpread] = useState(() =>
@@ -310,10 +344,31 @@ export function NotebookDetailView({
     };
   }, [notebook.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const startClose = useCallback(() => {
+  const [closePrompt, setClosePrompt] = useState(false);
+  const [closeError, setCloseError] = useState('');
+  const [isResolvingClose, setIsResolvingClose] = useState(false);
+  const closeActionRef = useRef('close');
+  const pendingSpreadRef = useRef(null);
+
+  const finishClose = useCallback((action = 'close') => {
+    if (action === 'profile') {
+      onOpenProfile?.();
+      return;
+    }
     if (leaving) return;
     setLeaving(true);
-  }, [leaving]);
+  }, [leaving, onOpenProfile]);
+
+  const startClose = useCallback((action = 'close') => {
+    if (leaving) return;
+    closeActionRef.current = action;
+    if (Object.values(dirtyMap).some(Boolean)) {
+      setCloseError('');
+      setClosePrompt(true);
+      return;
+    }
+    finishClose(action);
+  }, [dirtyMap, finishClose, leaving]);
 
   // Exact Claude closing sequence timings (NotebookView.jsx lines 153-179)
   useEffect(() => {
@@ -382,6 +437,12 @@ export function NotebookDetailView({
         after?.();
         return;
       }
+      if (Object.values(dirtyMap).some(Boolean)) {
+        pendingSpreadRef.current = target;
+        setCloseError('Save or cancel the unsaved page before changing pages.');
+        setClosePrompt(true);
+        return;
+      }
       if (prefersReducedMotion()) {
         setSpread(target);
         setActiveEditor(null);
@@ -405,7 +466,7 @@ export function NotebookDetailView({
         after?.();
       }, 820);
     },
-    [currentSpread, single]
+    [currentSpread, single, dirtyMap]
   );
 
   const addDraftPage = useCallback(
@@ -480,15 +541,29 @@ export function NotebookDetailView({
       }));
       setSavedAt(Date.now());
     },
-    [visibleNotes]
+    [visibleNotes, setNoteMetaMap]
   );
 
   const handleSavePage = useCallback(
-    async (pageNote, payload) => {
+    async (pageNote, payload, { deferLocalCommit = false } = {}) => {
       if (pageNote.isDraft) {
-        const created = await onCreateNote(notebook.id, payload);
         const oldKey = String(pageNote.id);
+        const existingCreatedId = createdDraftNoteIdsRef.current.get(oldKey);
+        let created;
+        if (existingCreatedId) {
+          const updated = await onUpdateNote(existingCreatedId, payload);
+          if (updated === false) throw new Error('Unable to save this page. Please retry.');
+          created = { id: existingCreatedId };
+        } else {
+          created = await onCreateNote(notebook.id, payload);
+        }
+        if (!created?.id) throw new Error('Unable to confirm the saved page. Please retry.');
         const newKey = created?.id !== undefined ? String(created.id) : null;
+        if (deferLocalCommit) {
+          createdDraftNoteIdsRef.current.set(oldKey, created.id);
+          setCreatedDraftNoteIds(new Map(createdDraftNoteIdsRef.current));
+          return created;
+        }
         if (newKey) {
           setNoteMetaMap((prev) => {
             const migrated = {
@@ -502,17 +577,44 @@ export function NotebookDetailView({
             return next;
           });
           setActiveId(created.id);
+          createdDraftNoteIdsRef.current.delete(oldKey);
+          setCreatedDraftNoteIds(new Map(createdDraftNoteIdsRef.current));
+          const latestDraft = draftEditsRef.current[oldKey];
+          const hasLaterEdits = Boolean(latestDraft) && (
+            latestDraft.title.trim() !== payload.title.trim() ||
+            serializeTipTapHtml(latestDraft.html) !== payload.content
+          );
+          const nextDrafts = { ...draftEditsRef.current };
+          delete nextDrafts[oldKey];
+          if (hasLaterEdits) nextDrafts[newKey] = latestDraft;
+          draftEditsRef.current = nextDrafts;
+          setDraftEdits(nextDrafts);
+          if (hasLaterEdits) {
+            setDirtyMap((prev) => {
+              const next = { ...prev, [newKey]: true };
+              delete next[oldKey];
+              return next;
+            });
+          } else {
+            setDirtyMap((prev) => {
+              if (!Object.prototype.hasOwnProperty.call(prev, oldKey)) return prev;
+              const next = { ...prev };
+              delete next[oldKey];
+              return next;
+            });
+          }
         }
         setDraftNotes((prev) => prev.filter((item) => item.id !== pageNote.id));
         setSavedAt(Date.now());
         burst(14);
-        return;
+        return created;
       }
 
       await onUpdateNote(pageNote.id, payload);
       setSavedAt(Date.now());
+      return pageNote;
     },
-    [notebook.id, onCreateNote, onUpdateNote, burst]
+    [notebook.id, onCreateNote, onUpdateNote, burst, setNoteMetaMap]
   );
 
   const handleDiscardDraft = useCallback((draftId) => {
@@ -522,6 +624,18 @@ export function NotebookDetailView({
       delete next[draftId];
       return next;
     });
+    const nextDrafts = { ...draftEditsRef.current };
+    delete nextDrafts[draftId];
+    draftEditsRef.current = nextDrafts;
+    setDraftEdits(nextDrafts);
+  }, []);
+
+  const handleDraftChange = useCallback((noteId, draft) => {
+    const next = { ...draftEditsRef.current };
+    if (draft) next[String(noteId)] = draft;
+    else delete next[String(noteId)];
+    draftEditsRef.current = next;
+    setDraftEdits(next);
   }, []);
 
   const handleDirtyChange = useCallback((noteId, isDirty) => {
@@ -529,6 +643,115 @@ export function NotebookDetailView({
       Boolean(prev[noteId]) === isDirty ? prev : { ...prev, [noteId]: isDirty }
     );
   }, []);
+
+  const resolveUnsavedChanges = async (choice) => {
+    if (isResolvingClose) return;
+    if (choice === 'stay') {
+      pendingSpreadRef.current = null;
+      setClosePrompt(false);
+      setCloseError('');
+      return;
+    }
+
+    setIsResolvingClose(true);
+    setCloseError('');
+    try {
+      if (choice === 'save') {
+        const dirtyEntries = collectDirtyNotebookDrafts(
+          notes,
+          draftNotes,
+          draftEditsRef.current,
+          dirtyMap
+        );
+        if (dirtyEntries.some((entry) => !entry.note || !entry.draft)) {
+          throw new Error('A changed page is no longer available. Keep editing and retry.');
+        }
+
+        const preparedEntries = dirtyEntries.map((entry) => {
+          const validation = validateNoteDraft({
+            title: entry.draft.title,
+            content: entry.draft.html,
+          });
+          if (!validation.ok) throw new Error(validation.error);
+          return { ...entry, payload: validation.payload };
+        });
+
+        for (const entry of preparedEntries) {
+          await handleSavePage(entry.note, entry.payload, { deferLocalCommit: true });
+        }
+
+        const changedDuringSave = preparedEntries.some((entry) => {
+          const current = draftEditsRef.current[entry.id];
+          return !current ||
+            current.title !== entry.draft.title ||
+            serializeTipTapHtml(current.html) !== entry.payload.content;
+        });
+        if (changedDuringSave) {
+          throw new Error('New edits were made while saving. Save again before continuing.');
+        }
+
+        const savedIds = new Set(preparedEntries.map((entry) => entry.id));
+        for (const entry of preparedEntries) {
+          if (!entry.note.isDraft) continue;
+          const createdId = createdDraftNoteIdsRef.current.get(entry.id);
+          if (createdId !== undefined) {
+            const newKey = String(createdId);
+            const oldKey = entry.id;
+            setNoteMetaMap((prev) => {
+              const next = { ...prev };
+              next[newKey] = {
+                mood: entry.note.mood || 'calm',
+                pinned: Boolean(entry.note.pinned),
+                fav: Boolean(entry.note.fav),
+                ...(prev[oldKey] || {}),
+              };
+              delete next[oldKey];
+              return next;
+            });
+            createdDraftNoteIdsRef.current.delete(entry.id);
+            setCreatedDraftNoteIds(new Map(createdDraftNoteIdsRef.current));
+          }
+        }
+
+        setDraftNotes((prev) => prev.filter((item) => !savedIds.has(String(item.id))));
+        const nextDraftEdits = { ...draftEditsRef.current };
+        savedIds.forEach((id) => delete nextDraftEdits[id]);
+        draftEditsRef.current = nextDraftEdits;
+        setDraftEdits(nextDraftEdits);
+        setDirtyMap((prev) => {
+          const next = { ...prev };
+          savedIds.forEach((id) => delete next[id]);
+          return next;
+        });
+      } else {
+        const createdDraftKeys = new Set(createdDraftNoteIdsRef.current.keys());
+        if (createdDraftKeys.size > 0) {
+          setDraftNotes((prev) =>
+            prev.filter((item) => !createdDraftKeys.has(String(item.id)))
+          );
+          createdDraftNoteIdsRef.current.clear();
+          setCreatedDraftNoteIds(new Map());
+        }
+        draftEditsRef.current = {};
+        setDraftEdits({});
+        setDirtyMap({});
+      }
+
+      setClosePrompt(false);
+      const pendingSpread = pendingSpreadRef.current;
+      pendingSpreadRef.current = null;
+      if (pendingSpread !== null) {
+        setSpread(pendingSpread);
+        setActiveEditor(null);
+      } else {
+        finishClose(closeActionRef.current);
+      }
+    } catch (error) {
+      setCloseError(error?.message || 'Unable to save your changes right now.');
+    } finally {
+      setIsResolvingClose(false);
+    }
+  };
 
   const requestDelete = useCallback((note, liveTitle, triggerEl) => {
     if (deleteInFlightRef.current) return;
@@ -599,12 +822,18 @@ export function NotebookDetailView({
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape' || leaving) return;
+      if (closePrompt) {
+        setClosePrompt(false);
+        setCloseError('');
+        pendingSpreadRef.current = null;
+        return;
+      }
       if (deleteTarget) closeDeleteDialog();
       else startClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [deleteTarget, leaving, closeDeleteDialog, startClose]);
+  }, [closePrompt, deleteTarget, leaving, closeDeleteDialog, startClose]);
 
   const liveEditor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
   const activeNote =
@@ -645,6 +874,7 @@ export function NotebookDetailView({
       <NotebookBookPage
         key={note.id}
         note={note}
+        draft={draftEdits[String(note.id)]}
         notebookId={notebook.id}
         theme={theme}
         look={look}
@@ -661,6 +891,7 @@ export function NotebookDetailView({
         onToggleMeta={handleToggleMeta}
         onDiscardDraft={handleDiscardDraft}
         onDirtyChange={handleDirtyChange}
+        onDraftChange={handleDraftChange}
         onAskDelete={requestDelete}
       />
     ) : (
@@ -691,7 +922,7 @@ export function NotebookDetailView({
           selectedNotebook={notebook}
           selectSidebarDestination={(dest) => {
             if (dest === 'home' || dest === 'notebooks') startClose();
-            else if (dest === 'profile') onSelectSidebar?.(dest);
+            else if (dest === 'profile') startClose('profile');
           }}
         />
       )}
@@ -810,7 +1041,7 @@ export function NotebookDetailView({
               openMenu={openMenu}
               setOpenMenu={setOpenMenu}
               onOpenNewNote={() => addDraftPage('note')}
-              onOpenProfile={onOpenProfile}
+              onOpenProfile={() => startClose('profile')}
               onLogout={onLogout}
               isLoggingOut={isLoggingOut}
             />
@@ -975,6 +1206,63 @@ export function NotebookDetailView({
                   onClick={confirmDelete}
                 >
                   {deletingNoteId ? 'Deleting…' : 'Yes, delete'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {closePrompt &&
+        createPortal(
+          <div
+            className={styles.scrim}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !isResolvingClose) {
+                setClosePrompt(false);
+                setCloseError('');
+                pendingSpreadRef.current = null;
+              }
+            }}
+          >
+            <div
+              className={styles.dialog}
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="dlg-unsaved-title"
+              aria-describedby="dlg-unsaved-desc"
+            >
+              <h2 id="dlg-unsaved-title">You have unsaved changes</h2>
+              <p id="dlg-unsaved-desc">
+                Save your page edits before leaving this notebook or changing pages.
+              </p>
+              {closeError && (
+                <p className={styles.dlgErr} role="alert">{closeError}</p>
+              )}
+              <div className={styles.dlgBtns}>
+                <button
+                  type="button"
+                  className={styles.keep}
+                  disabled={isResolvingClose}
+                  onClick={() => resolveUnsavedChanges('stay')}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className={styles.keep}
+                  disabled={isResolvingClose}
+                  onClick={() => resolveUnsavedChanges('discard')}
+                >
+                  Discard changes
+                </button>
+                <button
+                  type="button"
+                  className={styles.del}
+                  disabled={isResolvingClose}
+                  onClick={() => resolveUnsavedChanges('save')}
+                >
+                  {isResolvingClose ? 'Saving…' : 'Save and continue'}
                 </button>
               </div>
             </div>

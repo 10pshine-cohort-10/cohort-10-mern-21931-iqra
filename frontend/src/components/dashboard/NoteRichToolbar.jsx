@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   EMOJI_GROUPS,
   NOTE_EDITOR_FONT_FAMILIES,
@@ -122,9 +123,9 @@ function useEditorTick(editor) {
   }, [editor]);
 }
 
-function Swatches({ colors, activeColor, onPick, onClear, label }) {
+function Swatches({ colors, activeColor, onPick, onClear, label, style }) {
   return (
-    <div className={styles.pop} role="menu" aria-label={label}>
+    <div className={`${styles.pop} ${styles.portalPop}`} style={style} data-toolbar-popup="true" role="menu" aria-label={label}>
       {colors.map((item) => {
         const value = typeof item === 'string' ? item : item.value;
         const name = typeof item === 'string' ? item : item.label;
@@ -154,25 +155,29 @@ function Swatches({ colors, activeColor, onPick, onClear, label }) {
   );
 }
 
+/** @param {{ editor: import('@tiptap/core').Editor | null }} props */
 export function NoteRichToolbar({ editor }) {
   useEditorTick(editor);
   const [open, setOpen] = useState(null); // 'ink' | 'marker' | 'emoji' | 'link' | null
   const [groupIndex, setGroupIndex] = useState(0);
   const [emojiQuery, setEmojiQuery] = useState('');
-  const [emojiPos, setEmojiPos] = useState({ left: -120, top: 40 });
+  const [popupPos, setPopupPos] = useState({ left: 8, top: 40 });
   const [linkUrl, setLinkUrl] = useState('https://');
   const [linkText, setLinkText] = useState('');
   const [linkError, setLinkError] = useState('');
 
   const barRef = useRef(null);
-  const emojiWrapRef = useRef(null);
   const emojiBtnRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
 
     const handlePointerDown = (event) => {
-      if (barRef.current && !barRef.current.contains(event.target)) {
+      if (
+        barRef.current &&
+        !barRef.current.contains(event.target) &&
+        !event.target.closest?.('[data-toolbar-popup="true"]')
+      ) {
         setOpen(null);
       }
     };
@@ -233,16 +238,24 @@ export function NoteRichToolbar({ editor }) {
     else chain.setHeading({ level: Number(id[1]) }).run();
   };
 
-  const toggleEmoji = () => {
-    if (open !== 'emoji' && emojiWrapRef.current) {
-      const rect = emojiWrapRef.current.getBoundingClientRect();
-      const desired = Math.max(8, Math.min(rect.left + rect.width / 2 - 156, window.innerWidth - 320));
-      setEmojiPos({ left: desired - rect.left, top: 40 });
+  const setPopup = (kind, event, width, height) => {
+    if (open === kind) {
+      setOpen(null);
+      return;
     }
-    setOpen((prev) => (prev === 'emoji' ? null : 'emoji'));
+    const rect = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
+    const below = rect.bottom + 8;
+    const top = below + height <= window.innerHeight - 8
+      ? below
+      : Math.max(8, rect.top - height - 8);
+    setPopupPos({ left, top });
+    setOpen(kind);
   };
 
-  const toggleLink = () => {
+  const toggleEmoji = (event) => setPopup('emoji', event, 312, 310);
+
+  const toggleLink = (event) => {
     if (!editor) return;
     if (open === 'link') {
       setOpen(null);
@@ -259,7 +272,7 @@ export function NoteRichToolbar({ editor }) {
           )
     );
     setLinkError('');
-    setOpen('link');
+    setPopup('link', event, 296, 170);
   };
 
   const applyLink = (event) => {
@@ -397,12 +410,11 @@ export function NoteRichToolbar({ editor }) {
           'mk',
           'Highlight',
           ICONS.marker,
-          () => setOpen((prev) => (prev === 'marker' ? null : 'marker')),
+          (event) => setPopup('marker', event, 250, 50),
           Boolean(attr.backgroundColor) || open === 'marker',
           { 'aria-expanded': open === 'marker' }
         )}
-        {open === 'marker' && (
-          <Swatches
+        {open === 'marker' && createPortal(<Swatches
             label="Highlight colour"
             colors={NOTE_EDITOR_HIGHLIGHT_COLORS}
             activeColor={attr.backgroundColor}
@@ -414,8 +426,8 @@ export function NoteRichToolbar({ editor }) {
               editor?.chain().focus().unsetBackgroundColor().run();
               setOpen(null);
             }}
-          />
-        )}
+            style={popupPos}
+          />, document.body)}
       </span>
 
       <span className={styles.wrap}>
@@ -423,12 +435,11 @@ export function NoteRichToolbar({ editor }) {
           'ink',
           'Text colour',
           ICONS.ink,
-          () => setOpen((prev) => (prev === 'ink' ? null : 'ink')),
+          (event) => setPopup('ink', event, 250, 50),
           Boolean(attr.color) || open === 'ink',
           { 'aria-expanded': open === 'ink' }
         )}
-        {open === 'ink' && (
-          <Swatches
+        {open === 'ink' && createPortal(<Swatches
             label="Text colour"
             colors={NOTE_EDITOR_INK_COLORS}
             activeColor={attr.color}
@@ -440,8 +451,8 @@ export function NoteRichToolbar({ editor }) {
               editor?.chain().focus().unsetColor().run();
               setOpen(null);
             }}
-          />
-        )}
+            style={popupPos}
+          />, document.body)}
       </span>
 
       <i className={styles.sep} aria-hidden="true" />
@@ -461,9 +472,10 @@ export function NoteRichToolbar({ editor }) {
         {btn('lnk', is('link') ? 'Edit link' : 'Insert link', ICONS.link, toggleLink, is('link') || open === 'link', {
           'aria-expanded': open === 'link',
         })}
-        {open === 'link' && (
-          <div
-            className={`${styles.pop} ${styles.linkPop}`}
+        {open === 'link' && createPortal(<div
+            className={`${styles.pop} ${styles.linkPop} ${styles.portalPop}`}
+            data-toolbar-popup="true"
+            style={popupPos}
             role="dialog"
             aria-label="Insert or edit link"
             onKeyDown={(e) => {
@@ -509,8 +521,7 @@ export function NoteRichToolbar({ editor }) {
                 Cancel
               </button>
             </div>
-          </div>
-        )}
+          </div>, document.body)}
       </span>
 
       <i className={styles.sep} aria-hidden="true" />
@@ -521,7 +532,7 @@ export function NoteRichToolbar({ editor }) {
 
       <i className={styles.sep} aria-hidden="true" />
 
-      <span className={styles.wrap} ref={emojiWrapRef}>
+      <span className={styles.wrap}>
         <button
           ref={emojiBtnRef}
           type="button"
@@ -538,10 +549,10 @@ export function NoteRichToolbar({ editor }) {
             😊
           </span>
         </button>
-        {open === 'emoji' && (
-          <div
-            className={`${styles.pop} ${styles.emojiPop}`}
-            style={{ left: emojiPos.left, top: emojiPos.top }}
+        {open === 'emoji' && createPortal(<div
+            className={`${styles.pop} ${styles.emojiPop} ${styles.portalPop}`}
+            data-toolbar-popup="true"
+            style={popupPos}
             role="dialog"
             aria-label="Emoji picker"
           >
@@ -591,8 +602,7 @@ export function NoteRichToolbar({ editor }) {
                 ))
               )}
             </div>
-          </div>
-        )}
+          </div>, document.body)}
       </span>
 
       {btn('clr', 'Clear formatting', ICONS.clear, run((c) => c.unsetAllMarks().clearNodes()))}

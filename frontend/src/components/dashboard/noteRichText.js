@@ -219,6 +219,7 @@ export const EMOJI_CATEGORIES = [
   },
 ];
 
+/** @param {string} [query] @param {string} [categoryId] @returns {Array<{emoji: string, keywords: string[], category: string}>} */
 export function filterEmojis(query = '', categoryId = 'all') {
   const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
   const groups =
@@ -379,6 +380,7 @@ function decodeHtmlEntities(value) {
   );
 }
 
+/** @param {string} rawUrl @returns {boolean} */
 export function isSafeLinkUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
@@ -392,6 +394,7 @@ export function isSafeLinkUrl(rawUrl) {
   }
 }
 
+/** @param {string} rawUrl @returns {string} */
 export function normalizeSafeLinkUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return '';
   let candidate = rawUrl.trim();
@@ -723,6 +726,7 @@ function serializeListItem(node, mode, parentIsChecklist) {
   return inner ? `<li>${marker} ${inner}</li>` : `<li>${marker}</li>`;
 }
 
+/** @param {string} rawHtml @returns {string} */
 export function sanitizeRichHtml(rawHtml) {
   if (typeof rawHtml !== 'string' || rawHtml.trim().length === 0) {
     return '';
@@ -731,6 +735,7 @@ export function sanitizeRichHtml(rawHtml) {
   return serializeTreeForMode(tree.children, { mode: 'save' });
 }
 
+/** @param {string} rawContent @returns {string} */
 export function prepareHtmlForEditor(rawContent) {
   if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
     return '<p><br></p>';
@@ -750,6 +755,7 @@ export function prepareHtmlForEditor(rawContent) {
   return prepared || '<p><br></p>';
 }
 
+/** @param {string} rawContent @returns {string} */
 export function prepareHtmlForTipTap(rawContent) {
   if (typeof rawContent !== 'string' || rawContent.trim().length === 0) {
     return '<p></p>';
@@ -766,6 +772,7 @@ export function prepareHtmlForTipTap(rawContent) {
   return serializeTreeForMode(tree.children, { mode: 'tiptap' }) || '<p></p>';
 }
 
+/** @param {string} editorHtml @returns {string} */
 export function serializeTipTapHtml(editorHtml) {
   if (typeof editorHtml !== 'string' || editorHtml.trim().length === 0) return '';
   const tree = parseHtmlToTree(editorHtml);
@@ -779,10 +786,16 @@ export function serializeTipTapHtml(editorHtml) {
   return textOnly || hasMeaningfulMarkup ? serialized : '';
 }
 
+/** @param {string} editorHtml @returns {string} */
 export function serializeEditorHtml(editorHtml) {
   return serializeTipTapHtml(editorHtml);
 }
 
+/**
+ * @typedef {{ title: string, content: string }} NoteDraft
+ * @typedef {{ ok: true, error: '', payload: NoteDraft } | { ok: false, error: string, payload: null }} NoteDraftValidation
+ */
+/** @param {NoteDraft} draft @returns {NoteDraftValidation} */
 export function validateNoteDraft({ title, content }) {
   const trimmedTitle = typeof title === 'string' ? title.trim() : '';
   if (!trimmedTitle) {
@@ -812,6 +825,7 @@ export function validateNoteDraft({ title, content }) {
   };
 }
 
+/** @param {string | number} existingNoteId @param {NoteDraft} draft @param {(id: string | number, payload: NoteDraft) => Promise<unknown>} updateNoteFn */
 export async function saveExistingNoteDraft(existingNoteId, draft, updateNoteFn) {
   const validation = validateNoteDraft(draft);
   if (!validation.ok) {
@@ -820,6 +834,7 @@ export async function saveExistingNoteDraft(existingNoteId, draft, updateNoteFn)
   return updateNoteFn(existingNoteId, validation.payload);
 }
 
+/** @param {NoteDraft} draft @param {(payload: NoteDraft) => Promise<unknown>} createNoteFn */
 export async function saveNewNoteDraft(draft, createNoteFn) {
   const validation = validateNoteDraft(draft);
   if (!validation.ok) {
@@ -828,6 +843,7 @@ export async function saveNewNoteDraft(draft, createNoteFn) {
   return createNoteFn(validation.payload);
 }
 
+/** @param {(() => void) | undefined} onCancel */
 export function cancelNoteDraft(onCancel) {
   if (typeof onCancel === 'function') onCancel();
 }

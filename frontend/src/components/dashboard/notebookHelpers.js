@@ -501,6 +501,43 @@ export function mergeFetchedNotes(currentNotes, fetchedNotes, deletedNoteIds = n
   return [...retainedNotes, ...additions];
 }
 
+/** @param {string | number | null | undefined} currentOwnerId @param {string | number | null | undefined} requestOwnerId */
+export function isCurrentOwner(currentOwnerId, requestOwnerId) {
+  return currentOwnerId == null || requestOwnerId == null
+    ? currentOwnerId == null && requestOwnerId == null
+    : String(currentOwnerId) === String(requestOwnerId);
+}
+
+/** @param {number} currentRevision @param {number} submittedRevision */
+export function shouldClearSubmittedDraft(currentRevision, submittedRevision) {
+  return currentRevision === submittedRevision;
+}
+
+/** @template T @param {{ ownerId: string | number | null | undefined, value: T } | null} record @param {string | number | null | undefined} ownerId @param {T} fallback @returns {T} */
+export function getOwnedAccountValue(record, ownerId, fallback) {
+  return record && isCurrentOwner(record.ownerId, ownerId) ? record.value : fallback;
+}
+
+/**
+ * @param {Array<{id: string | number}>} notes All saved notes in the notebook.
+ * @param {Array<{id: string | number}>} draftNotes All local draft pages in the notebook.
+ * @param {Record<string, {title: string, html: string}>} draftEdits Draft content keyed by note ID.
+ * @param {Record<string, boolean>} dirtyMap Dirty state keyed by note ID.
+ * @returns {Array<{id: string, note: {id: string | number} | undefined, draft: {title: string, html: string} | undefined}>}
+ */
+export function collectDirtyNotebookDrafts(notes, draftNotes, draftEdits, dirtyMap) {
+  const notebookNotes = new Map(
+    [...notes, ...draftNotes].map((note) => [String(note.id), note])
+  );
+  return Object.keys(dirtyMap)
+    .filter((id) => dirtyMap[id])
+    .map((id) => ({
+      id,
+      note: notebookNotes.get(String(id)),
+      draft: draftEdits[String(id)],
+    }));
+}
+
 export function markNoteDeleted(deletedNoteIds, noteId) {
   const normalizedId = String(noteId);
   deletedNoteIds.add(normalizedId);

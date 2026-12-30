@@ -11,6 +11,17 @@ import {
   serializeTipTapHtml,
 } from './noteRichText';
 
+/**
+ * @typedef {Object} NoteEditorViewProps
+ * @property {{ id: string, name: string, accent?: string, surface?: string, cover?: string }} notebook
+ * @property {Array<{ id: string, name: string, cover?: string }>} [notebooks]
+ * @property {{ id: string | number, title: string, content?: string, updatedAt?: string }} note
+ * @property {boolean} [isNewNote]
+ * @property {(notebookId: string) => void} [onNotebookChange]
+ * @property {() => void} [onCancel]
+ * @property {(payload: { title: string, content: string }) => Promise<unknown>} onSave
+ */
+/** @param {NoteEditorViewProps} props */
 export function NoteEditorView({
   notebook,
   notebooks = [],
