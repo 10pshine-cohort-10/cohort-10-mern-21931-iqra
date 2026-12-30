@@ -8,11 +8,24 @@ const jwt = require('jsonwebtoken');
 const app = require('../app');
 const pool = require('../config/database');
 const userModel = require('../models/user.model');
+const refreshTokenModel = require('../models/refreshToken.model');
+const authService = require('../services/auth.service');
+const {
+  validateRegisterInput,
+  validateLoginInput,
+} = require('../validators/auth.validator');
 const {
   AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
   getAuthCookieOptions,
   getClearCookieOptions,
+  getRefreshCookieOptions,
+  getClearRefreshCookieOptions,
   validateAuthConfig,
+  generateRefreshToken,
+  generateTokenFamilyId,
+  hashRefreshToken,
+  getRefreshTokenExpiresAt,
 } = require('../utils/jwt');
 
 describe('Local User Authentication', function () {
@@ -22,6 +35,8 @@ describe('Local User Authentication', function () {
   let originalJwtSecret;
   /** @type {string | undefined} */
   let originalJwtExpiresIn;
+  /** @type {string | undefined} */
+  let originalRefreshTokenExpiresIn;
   /** @type {string | undefined} */
   let originalCookieDomain;
   /** @type {string | undefined} */
@@ -59,9 +74,74 @@ describe('Local User Authentication', function () {
     return cookies.find((cookie) => cookie.startsWith(`${cookieName}=`));
   }
 
+  /**
+   * Extracts the raw value of a named Set-Cookie header.
+   * @param {import('supertest').Response} res
+   * @param {string} cookieName
+   * @returns {string | undefined}
+   */
+  function extractSetCookieValue(res, cookieName) {
+    const header = findSetCookieHeader(res, cookieName);
+    if (!header) {
+      return undefined;
+    }
+    return header.split(';')[0].slice(`${cookieName}=`.length);
+  }
+
+  /**
+   * Creates an isolated user and refresh token row directly in MySQL for refresh tests.
+   * @param {string} [label]
+   * @param {{ expiresAt?: Date, markUsed?: boolean, markRevoked?: boolean }} [options]
+   * @returns {Promise<{
+   *   userId: number | string | bigint,
+   *   email: string,
+   *   rawRefreshToken: string,
+   *   tokenHash: string,
+   *   tokenFamilyId: string
+   * }>}
+   */
+  async function createTestRefreshSession(label = 'refresh', options = {}) {
+    const email = makeTestEmail(label);
+    const user = await userModel.createUser({
+      fullName: `Refresh Test ${label}`,
+      email,
+      passwordHash: null,
+      googleId: null,
+    });
+
+    const rawRefreshToken = generateRefreshToken();
+    const tokenHash = hashRefreshToken(rawRefreshToken);
+    const tokenFamilyId = generateTokenFamilyId();
+    const expiresAt = options.expiresAt || getRefreshTokenExpiresAt();
+
+    const tokenId = await refreshTokenModel.createRefreshToken({
+      userId: user.id,
+      tokenHash,
+      tokenFamilyId,
+      expiresAt,
+    });
+
+    if (options.markUsed) {
+      await refreshTokenModel.markRefreshTokenUsed(tokenId);
+    }
+
+    if (options.markRevoked) {
+      await refreshTokenModel.revokeRefreshTokenFamily(tokenFamilyId);
+    }
+
+    return {
+      userId: user.id,
+      email: user.email,
+      rawRefreshToken,
+      tokenHash,
+      tokenFamilyId,
+    };
+  }
+
   before(function () {
     originalJwtSecret = process.env.JWT_SECRET;
     originalJwtExpiresIn = process.env.JWT_EXPIRES_IN;
+    originalRefreshTokenExpiresIn = process.env.REFRESH_TOKEN_EXPIRES_IN;
     originalCookieDomain = process.env.COOKIE_DOMAIN;
     originalNodeEnv = process.env.NODE_ENV;
 
@@ -81,6 +161,12 @@ describe('Local User Authentication', function () {
       delete process.env.JWT_EXPIRES_IN;
     } else {
       process.env.JWT_EXPIRES_IN = originalJwtExpiresIn;
+    }
+
+    if (originalRefreshTokenExpiresIn === undefined) {
+      delete process.env.REFRESH_TOKEN_EXPIRES_IN;
+    } else {
+      process.env.REFRESH_TOKEN_EXPIRES_IN = originalRefreshTokenExpiresIn;
     }
 
     if (originalCookieDomain === undefined) {
@@ -111,6 +197,12 @@ describe('Local User Authentication', function () {
       delete process.env.JWT_EXPIRES_IN;
     } else {
       process.env.JWT_EXPIRES_IN = originalJwtExpiresIn;
+    }
+
+    if (originalRefreshTokenExpiresIn === undefined) {
+      delete process.env.REFRESH_TOKEN_EXPIRES_IN;
+    } else {
+      process.env.REFRESH_TOKEN_EXPIRES_IN = originalRefreshTokenExpiresIn;
     }
 
     if (originalCookieDomain === undefined) {
@@ -168,37 +260,59 @@ describe('Local User Authentication', function () {
 
     it('rejects invalid registration input with 400', async function () {
       const invalidCases = [
-        { fullName: 'A', email: makeTestEmail('short-name'), password: 'StrongPassword123!' },
-        { fullName: 'Valid Name', email: 'not-an-email', password: 'StrongPassword123!' },
-        { fullName: 'Valid Name', email: makeTestEmail('short-pw'), password: 'short' },
-        { fullName: 'Valid Name', email: makeTestEmail('space-pw'), password: '        ' },
         {
-          fullName: 'Valid Name',
-          email: makeTestEmail('long-pw'),
-          password: 'a'.repeat(73),
+          payload: { fullName: 'A', email: makeTestEmail('short-name'), password: 'StrongPassword123!' },
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@example..com',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: 'not-an-email', password: 'StrongPassword123!' },
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@.example.com',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: makeTestEmail('short-pw'), password: 'a'.repeat(14) },
+          expectedMessage: 'Password must be at least 15 characters',
         },
         {
-          fullName: 'Valid Name',
-          email: 'alice@example.com.',
-          password: 'StrongPassword123!',
+          payload: { fullName: 'Valid Name', email: makeTestEmail('space-pw'), password: '        ' },
+          expectedMessage: 'Password cannot contain only whitespace',
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: makeTestEmail('long-pw'),
+            password: 'a'.repeat(73),
+          },
+          expectedMessage: 'Password must not exceed 72 UTF-8 bytes',
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@example..com',
+            password: 'StrongPassword123!',
+          },
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@.example.com',
+            password: 'StrongPassword123!',
+          },
+        },
+        {
+          payload: {
+            fullName: 'Valid Name',
+            email: 'alice@example.com.',
+            password: 'StrongPassword123!',
+          },
         },
       ];
 
-      for (const payload of invalidCases) {
+      for (const { payload, expectedMessage } of invalidCases) {
         const res = await request(app).post('/api/auth/register').send(payload);
         expect(res.status).to.equal(400);
         expect(res.body.status).to.equal('error');
         expect(res.body.code).to.equal('VALIDATION_ERROR');
+        if (expectedMessage) {
+          expect(res.body.message).to.equal(expectedMessage);
+        }
       }
     });
 
@@ -245,6 +359,7 @@ describe('Local User Authentication', function () {
       expect(res.body.user.email).to.equal(email);
       expect(res.body.user).to.not.have.property('password_hash');
       expect(res.body).to.not.have.property('token');
+      expect(res.body).to.not.have.property('refreshToken');
 
       const authCookie = findSetCookieHeader(res, AUTH_COOKIE_NAME);
       expect(authCookie).to.be.a('string');
@@ -252,11 +367,29 @@ describe('Local User Authentication', function () {
       expect(authCookie).to.include('Path=/');
       expect(authCookie).to.include('SameSite=Lax');
 
+      const refreshCookie = findSetCookieHeader(res, REFRESH_COOKIE_NAME);
+      expect(refreshCookie).to.be.a('string');
+      expect(refreshCookie).to.include('HttpOnly');
+      expect(refreshCookie).to.include('Path=/api/auth');
+      expect(refreshCookie).to.include('SameSite=Lax');
+
+      const rawRefreshToken = extractSetCookieValue(res, REFRESH_COOKIE_NAME);
+      expect(rawRefreshToken).to.match(/^[a-f0-9]{64}$/);
+      const storedHash = hashRefreshToken(/** @type {string} */ (rawRefreshToken));
+      const storedRow = await refreshTokenModel.findRefreshTokenByHash(storedHash);
+      expect(storedRow).to.not.equal(null);
+      expect(storedRow?.token_hash).to.equal(storedHash);
+      expect(storedRow?.token_hash).to.not.equal(rawRefreshToken);
+
       // Verify Secure flag is enabled automatically in production mode
       process.env.NODE_ENV = 'production';
       expect(getAuthCookieOptions().secure).to.equal(true);
       expect(getAuthCookieOptions().httpOnly).to.equal(true);
       expect(getAuthCookieOptions().sameSite).to.equal('lax');
+      expect(getRefreshCookieOptions().secure).to.equal(true);
+      expect(getRefreshCookieOptions().httpOnly).to.equal(true);
+      expect(getRefreshCookieOptions().sameSite).to.equal('lax');
+      expect(getRefreshCookieOptions().path).to.equal('/api/auth');
       process.env.NODE_ENV = originalNodeEnv;
     });
 
@@ -564,6 +697,557 @@ describe('Local User Authentication', function () {
       } finally {
         userModel.findUserByEmail = originalFindByEmail;
       }
+    });
+  });
+
+  describe('Refresh rate-limit configuration', function () {
+    it('uses the default only when unset and rejects invalid configured limits', function () {
+      const middlewarePath = path.resolve(
+        __dirname,
+        '../middleware/rateLimit.middleware.js'
+      );
+      const loadMiddleware = `require(${JSON.stringify(middlewarePath)})`;
+      const defaultEnv = { ...process.env };
+      delete defaultEnv.REFRESH_RATE_LIMIT_MAX;
+
+      const defaultResult = spawnSync(process.execPath, ['-e', loadMiddleware], {
+        env: defaultEnv,
+        encoding: 'utf8',
+      });
+      expect(defaultResult.status).to.equal(0);
+
+      const validResult = spawnSync(process.execPath, ['-e', loadMiddleware], {
+        env: { ...process.env, REFRESH_RATE_LIMIT_MAX: '17' },
+        encoding: 'utf8',
+      });
+      expect(validResult.status).to.equal(0);
+
+      for (const value of ['invalid', '1.5', '0', '-1', '9007199254740992']) {
+        const result = spawnSync(process.execPath, ['-e', loadMiddleware], {
+          env: { ...process.env, REFRESH_RATE_LIMIT_MAX: value },
+          encoding: 'utf8',
+        });
+        expect(result.status, value).to.equal(1);
+        expect(result.stderr).to.include(
+          'REFRESH_RATE_LIMIT_MAX must be a positive integer'
+        );
+      }
+    });
+  });
+
+  describe('Refresh Token Authentication (POST /api/auth/refresh & Session Revocation)', function () {
+    it('refreshes access token, rotates refresh token in the same family, and marks old token used', async function () {
+      const session = await createTestRefreshSession('rotate');
+
+      const refreshRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+
+      expect(refreshRes.status).to.equal(200);
+      expect(refreshRes.body.status).to.equal('success');
+      expect(refreshRes.body.user.email).to.equal(session.email);
+      expect(refreshRes.body).to.not.have.property('token');
+      expect(refreshRes.body).to.not.have.property('refreshToken');
+      expect(refreshRes.headers).to.have.property('ratelimit');
+
+      const newAccessToken = extractSetCookieValue(refreshRes, AUTH_COOKIE_NAME);
+      const newRefreshToken = extractSetCookieValue(refreshRes, REFRESH_COOKIE_NAME);
+      expect(newAccessToken).to.be.a('string').and.not.be.empty;
+      expect(newRefreshToken).to.match(/^[a-f0-9]{64}$/);
+      expect(newRefreshToken).to.not.equal(session.rawRefreshToken);
+
+      const refreshCookieHeader = findSetCookieHeader(refreshRes, REFRESH_COOKIE_NAME);
+      expect(refreshCookieHeader).to.include('HttpOnly');
+      expect(refreshCookieHeader).to.include('Path=/api/auth');
+      expect(refreshCookieHeader).to.include('SameSite=Lax');
+
+      const oldRow = await refreshTokenModel.findRefreshTokenByHash(session.tokenHash);
+      expect(oldRow?.used_at).to.not.equal(null);
+      expect(oldRow?.revoked_at).to.equal(null);
+
+      const newHash = hashRefreshToken(/** @type {string} */ (newRefreshToken));
+      const newRow = await refreshTokenModel.findRefreshTokenByHash(newHash);
+      expect(newRow).to.not.equal(null);
+      expect(newRow?.token_family_id).to.equal(session.tokenFamilyId);
+      expect(newRow?.used_at).to.equal(null);
+      expect(newRow?.revoked_at).to.equal(null);
+
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Cookie', `${AUTH_COOKIE_NAME}=${newAccessToken}`);
+      expect(meRes.status).to.equal(200);
+      expect(meRes.body.user.email).to.equal(session.email);
+    });
+
+    it('rejects missing, malformed, and unknown refresh tokens', async function () {
+      const missingRes = await request(app).post('/api/auth/refresh');
+      expect(missingRes.status).to.equal(401);
+      expect(missingRes.body.code).to.equal('UNAUTHORIZED');
+
+      const malformedRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=not-a-valid-refresh-token`);
+      expect(malformedRes.status).to.equal(401);
+      expect(malformedRes.body.code).to.equal('INVALID_TOKEN');
+
+      const unknownRaw = generateRefreshToken();
+      const unknownRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${unknownRaw}`);
+      expect(unknownRes.status).to.equal(401);
+      expect(unknownRes.body.code).to.equal('INVALID_TOKEN');
+      expect(findSetCookieHeader(unknownRes, AUTH_COOKIE_NAME)).to.equal(undefined);
+      expect(findSetCookieHeader(unknownRes, REFRESH_COOKIE_NAME)).to.equal(undefined);
+    });
+
+    it('rejects expired refresh tokens', async function () {
+      const expiredSession = await createTestRefreshSession('expired-rt', {
+        expiresAt: new Date(Date.now() - 60 * 1000),
+      });
+
+      const res = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${expiredSession.rawRefreshToken}`);
+
+      expect(res.status).to.equal(401);
+      expect(res.body.code).to.equal('TOKEN_EXPIRED');
+      expect(findSetCookieHeader(res, AUTH_COOKIE_NAME)).to.equal(undefined);
+      expect(findSetCookieHeader(res, REFRESH_COOKIE_NAME)).to.equal(undefined);
+    });
+
+    it('rejects revoked refresh tokens', async function () {
+      const revokedSession = await createTestRefreshSession('revoked-rt', {
+        markRevoked: true,
+      });
+
+      const res = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${revokedSession.rawRefreshToken}`);
+
+      expect(res.status).to.equal(401);
+      expect(res.body.code).to.equal('REFRESH_TOKEN_REVOKED');
+      expect(findSetCookieHeader(res, AUTH_COOKIE_NAME)).to.equal(undefined);
+    });
+
+    it('detects reuse of an already-used refresh token and revokes the entire token family', async function () {
+      const session = await createTestRefreshSession('reuse');
+
+      const firstRefresh = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+      expect(firstRefresh.status).to.equal(200);
+
+      const rotatedRefreshToken = extractSetCookieValue(
+        firstRefresh,
+        REFRESH_COOKIE_NAME
+      );
+      expect(rotatedRefreshToken).to.be.a('string');
+
+      const reuseAttempt = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+      expect(reuseAttempt.status).to.equal(401);
+      expect(reuseAttempt.body.code).to.equal('TOKEN_REUSE_DETECTED');
+
+      const [familyRows] = await pool.execute(
+        'SELECT revoked_at FROM refresh_tokens WHERE token_family_id = ?',
+        [session.tokenFamilyId]
+      );
+      expect(familyRows).to.have.lengthOf(2);
+      for (const row of /** @type {Array<{ revoked_at: Date | null }>} */ (familyRows)) {
+        expect(row.revoked_at).to.not.equal(null);
+      }
+
+      const subsequentRotatedAttempt = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${rotatedRefreshToken}`);
+      expect(subsequentRotatedAttempt.status).to.equal(401);
+      expect(subsequentRotatedAttempt.body.code).to.equal('REFRESH_TOKEN_REVOKED');
+    });
+
+    it('handles concurrent refresh attempts safely without double-rotation and revokes the family', async function () {
+      const session = await createTestRefreshSession('concurrent');
+
+      const [resA, resB] = await Promise.all([
+        request(app)
+          .post('/api/auth/refresh')
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`),
+        request(app)
+          .post('/api/auth/refresh')
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+      expect(statuses).to.deep.equal([200, 401]);
+
+      const winner = resA.status === 200 ? resA : resB;
+      const loser = resA.status === 401 ? resA : resB;
+      expect(loser.body.code).to.equal('TOKEN_REUSE_DETECTED');
+
+      const winnerRefreshToken = extractSetCookieValue(winner, REFRESH_COOKIE_NAME);
+      expect(winnerRefreshToken).to.be.a('string');
+
+      const [familyRows] = await pool.execute(
+        'SELECT revoked_at FROM refresh_tokens WHERE token_family_id = ?',
+        [session.tokenFamilyId]
+      );
+      expect(familyRows).to.have.lengthOf(2);
+      for (const row of /** @type {Array<{ revoked_at: Date | null }>} */ (familyRows)) {
+        expect(row.revoked_at).to.not.equal(null);
+      }
+
+      const afterRaceRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${winnerRefreshToken}`);
+      expect(afterRaceRes.status).to.equal(401);
+      expect(afterRaceRes.body.code).to.equal('REFRESH_TOKEN_REVOKED');
+    });
+
+    it('revokes the refresh-token family and clears both cookies on logout', async function () {
+      const session = await createTestRefreshSession('logout-rt');
+      const refreshRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+      expect(refreshRes.status).to.equal(200);
+
+      const rotatedRefreshToken = extractSetCookieValue(
+        refreshRes,
+        REFRESH_COOKIE_NAME
+      );
+      const accessToken = extractSetCookieValue(refreshRes, AUTH_COOKIE_NAME);
+
+      const logoutRes = await request(app)
+        .post('/api/auth/logout')
+        .set(
+          'Cookie',
+          `${AUTH_COOKIE_NAME}=${accessToken}; ${REFRESH_COOKIE_NAME}=${rotatedRefreshToken}`
+        );
+
+      expect(logoutRes.status).to.equal(200);
+      expect(logoutRes.body.status).to.equal('success');
+
+      const clearedAccessCookie = findSetCookieHeader(logoutRes, AUTH_COOKIE_NAME);
+      expect(clearedAccessCookie).to.include(`${AUTH_COOKIE_NAME}=;`);
+      expect(clearedAccessCookie).to.include('Path=/');
+
+      const clearedRefreshCookie = findSetCookieHeader(logoutRes, REFRESH_COOKIE_NAME);
+      expect(clearedRefreshCookie).to.include(`${REFRESH_COOKIE_NAME}=;`);
+      expect(clearedRefreshCookie).to.include('Path=/api/auth');
+      expect(clearedRefreshCookie).to.include('HttpOnly');
+      expect(clearedRefreshCookie).to.include('SameSite=Lax');
+
+      const clearRefreshOpts = getClearRefreshCookieOptions();
+      const setRefreshOpts = getRefreshCookieOptions();
+      expect(clearRefreshOpts.path).to.equal(setRefreshOpts.path);
+      expect(clearRefreshOpts.sameSite).to.equal(setRefreshOpts.sameSite);
+      expect(clearRefreshOpts.httpOnly).to.equal(setRefreshOpts.httpOnly);
+
+      const postLogoutRefresh = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${rotatedRefreshToken}`);
+      expect(postLogoutRefresh.status).to.equal(401);
+      expect(postLogoutRefresh.body.code).to.equal('REFRESH_TOKEN_REVOKED');
+    });
+
+    it('validates REFRESH_TOKEN_EXPIRES_IN configuration bounds', function () {
+      process.env.REFRESH_TOKEN_EXPIRES_IN = 'invalid-refresh-duration';
+      expect(() => validateAuthConfig()).to.throw(
+        'Server authentication configuration is invalid'
+      );
+
+      process.env.REFRESH_TOKEN_EXPIRES_IN = '3000000d';
+      expect(() => validateAuthConfig()).to.throw(
+        'Server authentication configuration is invalid'
+      );
+
+      process.env.REFRESH_TOKEN_EXPIRES_IN = '100000000d';
+      expect(() => validateAuthConfig()).to.throw(
+        'Server authentication configuration is invalid'
+      );
+    });
+
+    it('round-trips refresh-token expiry values using UTC', async function () {
+      const expiresAt = new Date('2040-02-03T04:05:06.789Z');
+      const session = await createTestRefreshSession('utc-expiry', {
+        expiresAt,
+      });
+
+      const tokenRow = await refreshTokenModel.findRefreshTokenByHash(
+        session.tokenHash
+      );
+      expect(tokenRow.expires_at.getTime()).to.equal(expiresAt.getTime());
+    });
+
+    it('rolls back refresh rotation if JWT signing fails so no partial rotation is committed', async function () {
+      const session = await createTestRefreshSession('tx-rollback');
+      const originalJwtSecretValue = process.env.JWT_SECRET;
+      process.env.JWT_SECRET = 'too-short';
+
+      const res = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+
+      expect(res.status).to.equal(500);
+      expect(res.body.code).to.equal('CONFIG_ERROR');
+
+      process.env.JWT_SECRET = originalJwtSecretValue;
+
+      const originalRow = await refreshTokenModel.findRefreshTokenByHash(
+        session.tokenHash
+      );
+      expect(originalRow?.used_at).to.equal(null);
+      expect(originalRow?.revoked_at).to.equal(null);
+
+      const [familyRows] = await pool.execute(
+        'SELECT id FROM refresh_tokens WHERE token_family_id = ?',
+        [session.tokenFamilyId]
+      );
+      expect(familyRows).to.have.lengthOf(1);
+
+      const retryRes = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${session.rawRefreshToken}`);
+      expect(retryRes.status).to.equal(200);
+    });
+
+    it('clears cookies and returns 200 on logout with invalid or already-revoked refresh cookies', async function () {
+      const revokedSession = await createTestRefreshSession('logout-revoked', {
+        markRevoked: true,
+      });
+
+      const invalidLogout = await request(app)
+        .post('/api/auth/logout')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=malformed-refresh-token`);
+      expect(invalidLogout.status).to.equal(200);
+      expect(findSetCookieHeader(invalidLogout, AUTH_COOKIE_NAME)).to.include(
+        `${AUTH_COOKIE_NAME}=;`
+      );
+      expect(
+        findSetCookieHeader(invalidLogout, REFRESH_COOKIE_NAME)
+      ).to.include(`${REFRESH_COOKIE_NAME}=;`);
+
+      const revokedLogout = await request(app)
+        .post('/api/auth/logout')
+        .set(
+          'Cookie',
+          `${REFRESH_COOKIE_NAME}=${revokedSession.rawRefreshToken}`
+        );
+      expect(revokedLogout.status).to.equal(200);
+      expect(
+        findSetCookieHeader(revokedLogout, REFRESH_COOKIE_NAME)
+      ).to.include(`${REFRESH_COOKIE_NAME}=;`);
+    });
+
+    it('supports end-to-end cookie-jar flow across login, protected notes, refresh, and logout', async function () {
+      const email = makeTestEmail('agent-flow');
+      const password = 'ValidPassword123!';
+      const passwordHash = await bcrypt.hash(password, 10);
+      await userModel.createUser({
+        fullName: 'Agent Flow User',
+        email,
+        passwordHash,
+        googleId: null,
+      });
+
+      const agent = request.agent(app);
+      const loginRes = await agent.post('/api/auth/login').send({
+        email,
+        password,
+      });
+      expect(loginRes.status).to.equal(200);
+
+      const notesRes = await agent.get('/api/notes');
+      expect(notesRes.status).to.equal(200);
+
+      const refreshRes = await agent.post('/api/auth/refresh');
+      expect(refreshRes.status).to.equal(200);
+
+      const meRes = await agent.get('/api/auth/me');
+      expect(meRes.status).to.equal(200);
+      expect(meRes.body.user.email).to.equal(email);
+
+      const logoutRes = await agent.post('/api/auth/logout');
+      expect(logoutRes.status).to.equal(200);
+
+      const postLogoutRefresh = await agent.post('/api/auth/refresh');
+      expect(postLogoutRefresh.status).to.equal(401);
+    });
+  });
+
+  describe('Password Policy Validation (NIST SP 800-63B-4 & bcrypt limit)', function () {
+    it('rejects passwords under 15 characters and counts Unicode code points accurately', function () {
+      const shortAscii = 'a'.repeat(14);
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-ascii'),
+          password: shortAscii,
+        })
+      ).to.throw('Password must be at least 15 characters');
+
+      // 14 astral-plane characters have JS .length === 28 and 56 UTF-8 bytes, but only 14 characters.
+      const shortAstralUnicode = '\u{1F510}'.repeat(14);
+      expect(shortAstralUnicode.length).to.equal(28);
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-unicode'),
+          password: shortAstralUnicode,
+        })
+      ).to.throw('Password must be at least 15 characters');
+
+      // 15 two-byte characters (30 UTF-8 bytes) meet the 15-character minimum; 14 (28 bytes) do not.
+      expect(() =>
+        validateRegisterInput({
+          fullName: 'Policy User',
+          email: makeTestEmail('short-2byte'),
+          password: 'é'.repeat(14),
+        })
+      ).to.throw('Password must be at least 15 characters');
+    });
+
+    it('accepts exact 15-character passwords without character-class composition rules', async function () {
+      const lowercaseOnly = 'a'.repeat(15);
+      const email = makeTestEmail('exact-15');
+      const validated = validateRegisterInput({
+        fullName: 'Policy User',
+        email,
+        password: lowercaseOnly,
+      });
+      expect(validated.password).to.equal(lowercaseOnly);
+
+      await authService.registerUser(validated);
+      const loginResult = await authService.loginUser({
+        email,
+        password: lowercaseOnly,
+      });
+      expect(loginResult.user.email).to.equal(email);
+    });
+
+    it('accepts exact 72 UTF-8 byte passwords and rejects payloads exceeding 72 UTF-8 bytes', async function () {
+      const exact72Ascii = 'b'.repeat(72);
+      const exact72Unicode2Byte = 'é'.repeat(36);
+      const exact72Unicode4Byte = '\u{1F510}'.repeat(18);
+
+      expect(Buffer.byteLength(exact72Ascii, 'utf8')).to.equal(72);
+      expect(Buffer.byteLength(exact72Unicode2Byte, 'utf8')).to.equal(72);
+      expect(Buffer.byteLength(exact72Unicode4Byte, 'utf8')).to.equal(72);
+
+      const unicodeEmail = makeTestEmail('exact-72-utf8');
+      const validatedUnicode = validateRegisterInput({
+        fullName: 'Unicode Boundary User',
+        email: unicodeEmail,
+        password: exact72Unicode2Byte,
+      });
+      expect(validatedUnicode.password).to.equal(exact72Unicode2Byte);
+      await authService.registerUser(validatedUnicode);
+
+      const loginUnicode = await authService.loginUser(
+        validateLoginInput({
+          email: unicodeEmail,
+          password: exact72Unicode2Byte,
+        })
+      );
+      expect(loginUnicode.user.email).to.equal(unicodeEmail);
+
+      expect(
+        validateRegisterInput({
+          fullName: 'Ascii Boundary User',
+          email: makeTestEmail('exact-72-ascii'),
+          password: exact72Ascii,
+        }).password
+      ).to.equal(exact72Ascii);
+
+      expect(
+        validateRegisterInput({
+          fullName: 'Emoji Boundary User',
+          email: makeTestEmail('exact-72-emoji'),
+          password: exact72Unicode4Byte,
+        }).password
+      ).to.equal(exact72Unicode4Byte);
+
+      for (const oversized of ['a'.repeat(73), 'é'.repeat(37), '\u{1F510}'.repeat(19)]) {
+        expect(() =>
+          validateRegisterInput({
+            fullName: 'Oversized User',
+            email: makeTestEmail('oversized-reg'),
+            password: oversized,
+          })
+        ).to.throw('Password must not exceed 72 UTF-8 bytes');
+
+        expect(() =>
+          validateLoginInput({
+            email: makeTestEmail('oversized-login'),
+            password: oversized,
+          })
+        ).to.throw('Password must not exceed 72 UTF-8 bytes');
+      }
+    });
+
+    it('preserves leading, trailing, and internal spaces plus special characters without trimming', async function () {
+      const passphrase = '  correct horse !@# 2026  ';
+      const email = makeTestEmail('spaces-special');
+      const validated = validateRegisterInput({
+        fullName: 'Passphrase User',
+        email,
+        password: passphrase,
+      });
+      expect(validated.password).to.equal(passphrase);
+
+      await authService.registerUser(validated);
+
+      /** @type {unknown} */
+      let trimmedError;
+      try {
+        await authService.loginUser({
+          email,
+          password: passphrase.trim(),
+        });
+      } catch (error) {
+        trimmedError = error;
+      }
+      if (
+        !trimmedError ||
+        typeof trimmedError !== 'object' ||
+        !('code' in trimmedError)
+      ) {
+        throw new Error('Expected login to reject with INVALID_CREDENTIALS');
+      }
+      expect(trimmedError.code).to.equal('INVALID_CREDENTIALS');
+
+      const exactLogin = await authService.loginUser({
+        email,
+        password: passphrase,
+      });
+      expect(exactLogin.user.email).to.equal(email);
+    });
+
+    it('uses separate login errors for missing vs oversized passwords and allows shorter existing login passwords', function () {
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('missing-pw'),
+          password: '',
+        })
+      ).to.throw('Password is required');
+
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('omitted-pw'),
+        })
+      ).to.throw('Password is required');
+
+      expect(() =>
+        validateLoginInput({
+          email: makeTestEmail('oversized-login-msg'),
+          password: 'x'.repeat(73),
+        })
+      ).to.throw('Password must not exceed 72 UTF-8 bytes');
+
+      const legacyLogin = validateLoginInput({
+        email: makeTestEmail('legacy-short-login'),
+        password: 'legacy88',
+      });
+      expect(legacyLogin.password).to.equal('legacy88');
     });
   });
 });

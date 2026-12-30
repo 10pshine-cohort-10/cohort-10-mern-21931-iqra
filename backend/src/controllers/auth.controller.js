@@ -5,8 +5,11 @@ const {
 } = require('../validators/auth.validator');
 const {
   AUTH_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
   getAuthCookieOptions,
   getClearCookieOptions,
+  getRefreshCookieOptions,
+  getClearRefreshCookieOptions,
 } = require('../utils/jwt');
 
 /**
@@ -32,7 +35,7 @@ async function register(req, res, next) {
 }
 
 /**
- * Handles local user login and sets an HTTP-only JWT cookie (POST /api/auth/login).
+ * Handles local user login and sets HTTP-only access and refresh cookies (POST /api/auth/login).
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  * @param {import('express').NextFunction} next
@@ -41,9 +44,10 @@ async function register(req, res, next) {
 async function login(req, res, next) {
   try {
     const input = validateLoginInput(req.body);
-    const { user, token } = await authService.loginUser(input);
+    const { user, token, refreshToken } = await authService.loginUser(input);
 
     res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
+    res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
 
     res.status(200).json({
       status: 'success',
@@ -56,18 +60,52 @@ async function login(req, res, next) {
 }
 
 /**
- * Clears the authentication cookie (POST /api/auth/logout).
+ * Rotates the refresh token and issues fresh HTTP-only access and refresh cookies (POST /api/auth/refresh).
  * @param {import('express').Request} req
  * @param {import('express').Response} res
- * @returns {void}
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
  */
-function logout(req, res) {
-  res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
+async function refresh(req, res, next) {
+  try {
+    const { user, token, refreshToken } = await authService.refreshSession(
+      req.cookies?.[REFRESH_COOKIE_NAME]
+    );
 
-  res.status(200).json({
-    status: 'success',
-    message: 'Logout successful',
-  });
+    res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
+    res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Token refreshed successfully',
+      user,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * Revokes the refresh-token family and clears authentication cookies (POST /api/auth/logout).
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ * @returns {Promise<void>}
+ */
+async function logout(req, res, next) {
+  try {
+    await authService.logoutUser(req.cookies?.[REFRESH_COOKIE_NAME]);
+
+    res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
+    res.clearCookie(REFRESH_COOKIE_NAME, getClearRefreshCookieOptions());
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Logout successful',
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 /**
@@ -86,6 +124,7 @@ function getCurrentUser(req, res) {
 module.exports = {
   register,
   login,
+  refresh,
   logout,
   getCurrentUser,
 };

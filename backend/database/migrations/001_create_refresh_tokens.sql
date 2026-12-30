@@ -1,3 +1,5 @@
+USE notes_app;
+
 CREATE TABLE IF NOT EXISTS refresh_tokens (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 

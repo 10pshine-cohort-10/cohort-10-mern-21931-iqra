@@ -5,7 +5,7 @@ const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
 const MIN_FULL_NAME_LENGTH = 2;
 const MAX_FULL_NAME_LENGTH = 100;
 const MAX_EMAIL_LENGTH = 255;
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_LENGTH = 15;
 const MAX_PASSWORD_BYTES = 72;
 
 /**
@@ -110,6 +110,47 @@ function validateAndSanitizeFullName(rawFullName) {
 }
 
 /**
+ * Validates a password against presence, the bcrypt UTF-8 byte cap, and optional policy rules.
+ * Preserves the exact password string without trimming or normalization.
+ * @param {unknown} rawPassword
+ * @param {{ enforcePolicy?: boolean }} [options]
+ * @returns {string}
+ */
+function validatePassword(rawPassword, { enforcePolicy = false } = {}) {
+  if (typeof rawPassword !== 'string' || rawPassword.length === 0) {
+    throw new AppError('Password is required', 400, 'VALIDATION_ERROR');
+  }
+
+  if (Buffer.byteLength(rawPassword, 'utf8') > MAX_PASSWORD_BYTES) {
+    throw new AppError(
+      `Password must not exceed ${MAX_PASSWORD_BYTES} UTF-8 bytes`,
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  if (enforcePolicy) {
+    if (rawPassword.trim().length === 0) {
+      throw new AppError(
+        'Password cannot contain only whitespace',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (Array.from(rawPassword).length < MIN_PASSWORD_LENGTH) {
+      throw new AppError(
+        `Password must be at least ${MIN_PASSWORD_LENGTH} characters`,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+  }
+
+  return rawPassword;
+}
+
+/**
  * Validates registration input fields.
  * @param {unknown} payload
  * @returns {SanitizedRegisterInput}
@@ -118,23 +159,7 @@ function validateRegisterInput(payload) {
   const body = assertPlainObject(payload);
   const fullName = validateAndSanitizeFullName(body.fullName);
   const email = validateAndNormalizeEmail(body.email);
-
-  if (typeof body.password !== 'string') {
-    throw new AppError('Password is required', 400, 'VALIDATION_ERROR');
-  }
-
-  const password = body.password;
-  if (
-    password.trim().length === 0 ||
-    password.length < MIN_PASSWORD_LENGTH ||
-    Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES
-  ) {
-    throw new AppError(
-      `Password must be at least ${MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} bytes`,
-      400,
-      'VALIDATION_ERROR'
-    );
-  }
+  const password = validatePassword(body.password, { enforcePolicy: true });
 
   return { fullName, email, password };
 }
@@ -147,20 +172,9 @@ function validateRegisterInput(payload) {
 function validateLoginInput(payload) {
   const body = assertPlainObject(payload);
   const email = validateAndNormalizeEmail(body.email);
+  const password = validatePassword(body.password);
 
-  if (
-    typeof body.password !== 'string' ||
-    body.password.length === 0 ||
-    Buffer.byteLength(body.password, 'utf8') > MAX_PASSWORD_BYTES
-  ) {
-    throw new AppError(
-      'Email and password are required',
-      400,
-      'VALIDATION_ERROR'
-    );
-  }
-
-  return { email, password: body.password };
+  return { email, password };
 }
 
 module.exports = {
