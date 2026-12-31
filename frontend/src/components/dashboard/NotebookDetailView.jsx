@@ -15,11 +15,19 @@ import { NotebookThemeArt } from './NotebookDecor';
 import { NotebookMagic } from './NotebookMagic';
 import { NoteRichToolbar } from './NoteRichToolbar';
 import { PlusIcon } from './DashboardIcons';
+import { getAuthSessionVersion } from '../../api/apiClient';
 import { runDeleteOnce } from './noteDeletion';
 import {
   collectDirtyNotebookDrafts,
   getOwnedAccountValue,
 } from './notebookHelpers';
+import {
+  draftMatchesPayload,
+  isSaveSessionCurrent,
+  removeCreatedDraftMapping,
+  shareSavePromise,
+  shouldIgnoreCloseEscape,
+} from './notebookSave';
 import {
   NOTEBOOK_BOOK_THEMES,
   NOTEBOOK_TAB_COLORS,
@@ -96,6 +104,7 @@ function GhostPage({ look, onNew, label }) {
  */
 export function NotebookDetailView({
   userId,
+  authSessionVersion,
   user,
   avatarInitial,
   allNotes,
@@ -128,7 +137,29 @@ export function NotebookDetailView({
   const [draftEdits, setDraftEdits] = useState({});
   const draftEditsRef = useRef({});
   const createdDraftNoteIdsRef = useRef(new Map());
+  const savePromisesRef = useRef(new Map());
   const [createdDraftNoteIds, setCreatedDraftNoteIds] = useState(() => new Map());
+  const [persistedBaselines, setPersistedBaselines] = useState({});
+  const persistedBaselineVersionRef = useRef(0);
+  const boundAuthSessionVersionRef = useRef(authSessionVersion);
+  const isMountedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const assertSaveSession = useCallback(() => {
+    if (!isSaveSessionCurrent(
+      isMountedRef.current,
+      boundAuthSessionVersionRef.current,
+      getAuthSessionVersion()
+    )) {
+      throw new Error('Your account session changed. Reopen the notebook to save these edits.');
+    }
+  }, []);
   const [noteMetaRecord, setNoteMetaRecord] = useState(() => ({
     ownerId: userId,
     map: loadNoteMetaMap(userId),
@@ -544,18 +575,36 @@ export function NotebookDetailView({
     [visibleNotes, setNoteMetaMap]
   );
 
-  const handleSavePage = useCallback(
+  const performSavePage = useCallback(
     async (pageNote, payload, { deferLocalCommit = false } = {}) => {
+      try {
+      assertSaveSession();
       if (pageNote.isDraft) {
         const oldKey = String(pageNote.id);
         const existingCreatedId = createdDraftNoteIdsRef.current.get(oldKey);
         let created;
         if (existingCreatedId) {
-          const updated = await onUpdateNote(existingCreatedId, payload);
+          const updated = await onUpdateNote(
+            existingCreatedId,
+            payload,
+            {
+              expectedAuthSessionVersion: boundAuthSessionVersionRef.current,
+              expectedOwnerId: userId,
+            }
+          );
           if (updated === false) throw new Error('Unable to save this page. Please retry.');
-          created = { id: existingCreatedId };
+          created = updated && typeof updated === 'object'
+            ? updated
+            : { id: existingCreatedId };
         } else {
-          created = await onCreateNote(notebook.id, payload);
+          created = await onCreateNote(
+            notebook.id,
+            payload,
+            {
+              expectedAuthSessionVersion: boundAuthSessionVersionRef.current,
+              expectedOwnerId: userId,
+            }
+          );
         }
         if (!created?.id) throw new Error('Unable to confirm the saved page. Please retry.');
         const newKey = created?.id !== undefined ? String(created.id) : null;
@@ -586,23 +635,16 @@ export function NotebookDetailView({
           );
           const nextDrafts = { ...draftEditsRef.current };
           delete nextDrafts[oldKey];
-          if (hasLaterEdits) nextDrafts[newKey] = latestDraft;
+          if (latestDraft) nextDrafts[newKey] = latestDraft;
           draftEditsRef.current = nextDrafts;
           setDraftEdits(nextDrafts);
-          if (hasLaterEdits) {
-            setDirtyMap((prev) => {
-              const next = { ...prev, [newKey]: true };
-              delete next[oldKey];
-              return next;
-            });
-          } else {
-            setDirtyMap((prev) => {
-              if (!Object.prototype.hasOwnProperty.call(prev, oldKey)) return prev;
-              const next = { ...prev };
-              delete next[oldKey];
-              return next;
-            });
-          }
+          setDirtyMap((prev) => {
+            const next = { ...prev };
+            delete next[oldKey];
+            if (latestDraft) next[newKey] = hasLaterEdits;
+            else delete next[newKey];
+            return next;
+          });
         }
         setDraftNotes((prev) => prev.filter((item) => item.id !== pageNote.id));
         setSavedAt(Date.now());
@@ -610,15 +652,45 @@ export function NotebookDetailView({
         return created;
       }
 
-      await onUpdateNote(pageNote.id, payload);
+      assertSaveSession();
+      const updated = await onUpdateNote(pageNote.id, payload, {
+        expectedAuthSessionVersion: boundAuthSessionVersionRef.current,
+        expectedOwnerId: userId,
+      });
       setSavedAt(Date.now());
-      return pageNote;
+      return updated && typeof updated === 'object' ? updated : pageNote;
+      } catch (error) {
+        if (error instanceof Error) throw error;
+        throw new Error('Unable to save this page right now.', { cause: error });
+      }
     },
-    [notebook.id, onCreateNote, onUpdateNote, burst, setNoteMetaMap]
+    [notebook.id, onCreateNote, onUpdateNote, burst, setNoteMetaMap, assertSaveSession, userId]
   );
+
+  const handleSavePage = useCallback((pageNote, payload, options = {}) => {
+    const logicalDraftId = String(pageNote.id);
+    const payloadKey = JSON.stringify({
+      title: payload.title,
+      content: serializeTipTapHtml(payload.content),
+    });
+    return shareSavePromise(savePromisesRef.current, logicalDraftId, payloadKey, (saved) => {
+      const savedId = saved?.id;
+      const nextPageNote =
+        pageNote.isDraft && savedId !== undefined
+          ? { ...pageNote, id: savedId, isDraft: false }
+          : pageNote;
+      return performSavePage(nextPageNote, payload, options);
+    });
+  }, [performSavePage]);
 
   const handleDiscardDraft = useCallback((draftId) => {
     setDraftNotes((prev) => prev.filter((item) => item.id !== draftId));
+    const nextCreatedDraftIds = removeCreatedDraftMapping(
+      createdDraftNoteIdsRef.current,
+      draftId
+    );
+    createdDraftNoteIdsRef.current = nextCreatedDraftIds;
+    setCreatedDraftNoteIds(nextCreatedDraftIds);
     setDirtyMap((prev) => {
       const next = { ...prev };
       delete next[draftId];
@@ -637,6 +709,11 @@ export function NotebookDetailView({
     draftEditsRef.current = next;
     setDraftEdits(next);
   }, []);
+
+  const getDraftForNote = useCallback(
+    (noteId) => draftEditsRef.current[String(noteId)],
+    []
+  );
 
   const handleDirtyChange = useCallback((noteId, isDirty) => {
     setDirtyMap((prev) =>
@@ -676,51 +753,74 @@ export function NotebookDetailView({
           return { ...entry, payload: validation.payload };
         });
 
+        const successfulWrites = new Map();
         for (const entry of preparedEntries) {
-          await handleSavePage(entry.note, entry.payload, { deferLocalCommit: true });
+          const saved = await handleSavePage(entry.note, entry.payload, {
+            deferLocalCommit: true,
+          });
+          successfulWrites.set(entry.id, saved);
+          const baseline = {
+            title: typeof saved?.title === 'string' ? saved.title : entry.payload.title,
+            content: typeof saved?.content === 'string'
+              ? serializeTipTapHtml(saved.content)
+              : entry.payload.content,
+            version: ++persistedBaselineVersionRef.current,
+          };
+          setPersistedBaselines((prev) => {
+            const next = { ...prev, [entry.id]: baseline };
+            if (saved?.id !== undefined) next[String(saved.id)] = baseline;
+            return next;
+          });
         }
 
         const changedDuringSave = preparedEntries.some((entry) => {
-          const current = draftEditsRef.current[entry.id];
-          return !current ||
-            current.title !== entry.draft.title ||
-            serializeTipTapHtml(current.html) !== entry.payload.content;
+          const saved = successfulWrites.get(entry.id);
+          const current = draftEditsRef.current[entry.id] ||
+            (saved?.id !== undefined && draftEditsRef.current[String(saved.id)]);
+          return Boolean(current) && !draftMatchesPayload(current, entry.payload);
         });
         if (changedDuringSave) {
           throw new Error('New edits were made while saving. Save again before continuing.');
         }
 
         const savedIds = new Set(preparedEntries.map((entry) => entry.id));
-        for (const entry of preparedEntries) {
-          if (!entry.note.isDraft) continue;
-          const createdId = createdDraftNoteIdsRef.current.get(entry.id);
-          if (createdId !== undefined) {
+        for (const saved of successfulWrites.values()) {
+          if (saved?.id !== undefined) savedIds.add(String(saved.id));
+        }
+        const completedDraftIds = new Set([
+          ...savedIds,
+          ...createdDraftNoteIdsRef.current.keys(),
+        ]);
+        for (const [oldKey, createdId] of createdDraftNoteIdsRef.current) {
+          const draftNote = draftNotes.find((item) => String(item.id) === oldKey);
+          if (draftNote) {
             const newKey = String(createdId);
-            const oldKey = entry.id;
             setNoteMetaMap((prev) => {
               const next = { ...prev };
               next[newKey] = {
-                mood: entry.note.mood || 'calm',
-                pinned: Boolean(entry.note.pinned),
-                fav: Boolean(entry.note.fav),
+                mood: draftNote.mood || 'calm',
+                pinned: Boolean(draftNote.pinned),
+                fav: Boolean(draftNote.fav),
                 ...(prev[oldKey] || {}),
               };
               delete next[oldKey];
               return next;
             });
-            createdDraftNoteIdsRef.current.delete(entry.id);
-            setCreatedDraftNoteIds(new Map(createdDraftNoteIdsRef.current));
           }
         }
+        createdDraftNoteIdsRef.current.clear();
+        setCreatedDraftNoteIds(new Map());
 
-        setDraftNotes((prev) => prev.filter((item) => !savedIds.has(String(item.id))));
+        setDraftNotes((prev) =>
+          prev.filter((item) => !completedDraftIds.has(String(item.id)))
+        );
         const nextDraftEdits = { ...draftEditsRef.current };
-        savedIds.forEach((id) => delete nextDraftEdits[id]);
+        completedDraftIds.forEach((id) => delete nextDraftEdits[id]);
         draftEditsRef.current = nextDraftEdits;
         setDraftEdits(nextDraftEdits);
         setDirtyMap((prev) => {
           const next = { ...prev };
-          savedIds.forEach((id) => delete next[id]);
+          completedDraftIds.forEach((id) => delete next[id]);
           return next;
         });
       } else {
@@ -822,6 +922,7 @@ export function NotebookDetailView({
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape' || leaving) return;
+      if (shouldIgnoreCloseEscape(isResolvingClose)) return;
       if (closePrompt) {
         setClosePrompt(false);
         setCloseError('');
@@ -833,7 +934,14 @@ export function NotebookDetailView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [closePrompt, deleteTarget, leaving, closeDeleteDialog, startClose]);
+  }, [
+    closePrompt,
+    deleteTarget,
+    leaving,
+    isResolvingClose,
+    closeDeleteDialog,
+    startClose,
+  ]);
 
   const liveEditor = activeEditor && !activeEditor.isDestroyed ? activeEditor : null;
   const activeNote =
@@ -875,6 +983,8 @@ export function NotebookDetailView({
         key={note.id}
         note={note}
         draft={draftEdits[String(note.id)]}
+        persistedBaseline={persistedBaselines[String(note.id)]}
+        getDraftForNote={getDraftForNote}
         notebookId={notebook.id}
         theme={theme}
         look={look}

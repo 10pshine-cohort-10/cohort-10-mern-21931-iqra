@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
+import { getAuthSessionVersion } from '../api/apiClient';
 import {
   createNote,
   deleteNote,
@@ -483,7 +484,10 @@ function DashboardPageContent({ onNavigate }) {
     setModalError('');
 
     try {
-      const data = await createNote(payload);
+      const data = await createNote(payload, {
+        expectedAuthSessionVersion: getAuthSessionVersion(),
+        expectedOwnerId: userId,
+      });
       if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       setNotes((current) => [data.note, ...current]);
       setWorkspaceState((prev) => ({
@@ -535,7 +539,13 @@ function DashboardPageContent({ onNavigate }) {
     setModalError('');
 
     try {
-      const data = await createNote({ title, content: htmlContent });
+      const data = await createNote(
+        { title, content: htmlContent },
+        {
+          expectedAuthSessionVersion: getAuthSessionVersion(),
+          expectedOwnerId: userId,
+        }
+      );
       if (!isCurrentOwner(currentUserIdRef.current, userId)) return;
       setNotes((current) => [data.note, ...current]);
       setWorkspaceState((prev) => ({
@@ -559,16 +569,26 @@ function DashboardPageContent({ onNavigate }) {
     }
   }
 
-  async function handleUpdateNote(noteId, updates) {
+  async function handleUpdateNote(
+    noteId,
+    updates,
+    requestContext = {}
+  ) {
+    const expectedAuthSessionVersion =
+      requestContext.expectedAuthSessionVersion ?? getAuthSessionVersion();
+    const expectedOwnerId = requestContext.expectedOwnerId ?? userId;
     try {
-      const data = await updateNote(noteId, updates);
+      const data = await updateNote(noteId, updates, {
+        expectedAuthSessionVersion,
+        expectedOwnerId,
+      });
       if (!isCurrentOwner(currentUserIdRef.current, userId)) return false;
       setNotes((current) =>
         current.map((item) =>
           String(item.id) === String(noteId) ? data.note : item
         )
       );
-      return true;
+      return data.note;
     } catch (error) {
       if (!isCurrentOwner(currentUserIdRef.current, userId)) return false;
       throw new Error(
@@ -642,9 +662,19 @@ function DashboardPageContent({ onNavigate }) {
     }
   }
 
-  async function handleCreateNotebookPage(notebookId, payload) {
+  async function handleCreateNotebookPage(
+    notebookId,
+    payload,
+    requestContext = {}
+  ) {
+    const expectedAuthSessionVersion =
+      requestContext.expectedAuthSessionVersion ?? getAuthSessionVersion();
+    const expectedOwnerId = requestContext.expectedOwnerId ?? userId;
     try {
-      const data = await createNote(payload);
+      const data = await createNote(payload, {
+        expectedAuthSessionVersion,
+        expectedOwnerId,
+      });
       if (!isCurrentOwner(currentUserIdRef.current, userId)) return undefined;
       setNotes((current) => [data.note, ...current]);
       setWorkspaceState((prev) => ({
@@ -916,6 +946,7 @@ function DashboardPageContent({ onNavigate }) {
         <NotebookDetailView
           key={`${userId}-${selectedNotebook.id}`}
           userId={userId}
+          authSessionVersion={getAuthSessionVersion()}
           user={user}
           avatarInitial={avatarInitial}
           allNotes={notes}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { EDITOR_EXTENSIONS } from './noteEditorExtensions';
 import { BookSparkles, NotebookThemeArt, PolaroidArt } from './NotebookDecor';
@@ -10,6 +10,7 @@ import {
 import { formatFullNoteDate, readPolaroidImageFile } from './notebooks';
 import styles from './NotebookBook.module.css';
 import { shouldClearSubmittedDraft } from './notebookHelpers';
+import { draftMatchesPayload } from './notebookSave';
 
 function SvgIcon({ children, on = false }) {
   return (
@@ -79,6 +80,8 @@ export function NotebookBookPage({
   onAskDelete,
   draft,
   onDraftChange,
+  getDraftForNote,
+  persistedBaseline,
 }) {
   const initialTitle = draft?.title ?? note.title ?? '';
   const initialHtml = draft?.html ?? prepareHtmlForTipTap(note.content || '');
@@ -107,11 +110,11 @@ export function NotebookBookPage({
   const draftKeyRef = useRef(note.id);
   const fileRef = useRef(null);
 
-  const setDirtyFlag = (value) => {
+  const setDirtyFlag = useCallback((value, noteId = draftKeyRef.current) => {
     dirtyRef.current = value;
     setDirty(value);
-    onDirtyChange?.(draftKeyRef.current, value);
-  };
+    onDirtyChange?.(noteId, value);
+  }, [onDirtyChange]);
 
   const editor = useEditor(
     {
@@ -152,6 +155,26 @@ export function NotebookBookPage({
   }, [note.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!persistedBaseline) return;
+    initialTitleRef.current = persistedBaseline.title;
+    initialSerializedRef.current = persistedBaseline.content;
+    const currentParentDraft = getDraftForNote?.(note.id);
+    const currentTitle = draftRef.current.title.trim();
+    const currentContent = serializeTipTapHtml(draftRef.current.html);
+    const localMatchesBaseline =
+      currentTitle === persistedBaseline.title.trim() &&
+      currentContent === persistedBaseline.content;
+    const parentMatchesBaseline = draftMatchesPayload(currentParentDraft, persistedBaseline);
+
+    if (localMatchesBaseline && parentMatchesBaseline) {
+      onDraftChange?.(note.id, null);
+      setDirtyFlag(false, note.id);
+      return;
+    }
+    setDirtyFlag(true, note.id);
+  }, [persistedBaseline, note.id, getDraftForNote, onDraftChange, setDirtyFlag]);
+
+  useEffect(() => {
     if (focusOn && editor) {
       const timer = window.setTimeout(() => editor.commands.focus('start'), 60);
       return () => window.clearTimeout(timer);
@@ -171,6 +194,7 @@ export function NotebookBookPage({
     }
 
     const submittedRevision = draftRevisionRef.current;
+    const submittedDraftKey = String(draftKeyRef.current);
     setIsSaving(true);
     setPageError('');
     try {
@@ -178,15 +202,26 @@ export function NotebookBookPage({
       if (saveResult?.id !== undefined) draftKeyRef.current = saveResult.id;
       initialSerializedRef.current = validation.payload.content;
       initialTitleRef.current = validation.payload.title;
-      if (shouldClearSubmittedDraft(draftRevisionRef.current, submittedRevision)) {
-        onDraftChange?.(draftKeyRef.current, null);
-        setDirtyFlag(false);
+      const migratedDraftKey = String(draftKeyRef.current);
+      const migratedParentDraft = getDraftForNote?.(migratedDraftKey);
+      const originalParentDraft = getDraftForNote?.(submittedDraftKey);
+      const parentKey = migratedParentDraft
+        ? migratedDraftKey
+        : submittedDraftKey;
+      const parentDraft = migratedParentDraft || originalParentDraft;
+      const parentMatchesSubmitted = draftMatchesPayload(parentDraft, validation.payload);
+      if (
+        shouldClearSubmittedDraft(draftRevisionRef.current, submittedRevision) &&
+        parentMatchesSubmitted
+      ) {
+        onDraftChange?.(parentKey, null);
+        setDirtyFlag(false, parentKey);
       } else {
         const currentDraft = draftRef.current;
-        const stillDirty =
+        const stillDirty = !parentMatchesSubmitted ||
           currentDraft.title.trim() !== initialTitleRef.current.trim() ||
           serializeTipTapHtml(currentDraft.html) !== initialSerializedRef.current;
-        setDirtyFlag(stillDirty);
+        setDirtyFlag(stillDirty, parentKey);
       }
     } catch (err) {
       setPageError(err?.message || 'Unable to save this page right now.');

@@ -114,6 +114,25 @@ describe('Notes CRUD API', function () {
   });
 
   describe('POST /api/notes', function () {
+    it('rejects a draft owner that does not match the authenticated cookie account', async function () {
+      const draftOwner = await createAuthenticatedUser('draft-owner');
+      const activeSessionOwner = await createAuthenticatedUser('active-session');
+
+      const res = await request(app)
+        .post('/api/notes')
+        .set('Cookie', activeSessionOwner.cookie)
+        .set('X-Expected-User-Id', String(draftOwner.userId))
+        .send({ title: 'Private draft', content: 'Do not cross accounts' });
+
+      expect(res.status).to.equal(409);
+      expect(res.body.code).to.equal('ACCOUNT_SESSION_CHANGED');
+      const [rows] = await pool.execute(
+        'SELECT id FROM notes WHERE user_id = ? AND title = ?',
+        [activeSessionOwner.userId, 'Private draft']
+      );
+      expect(rows).to.have.length(0);
+    });
+
     it('creates a note, sanitizes content, trims title, and excludes user_id', async function () {
       const owner = await createAuthenticatedUser('create');
 
