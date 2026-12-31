@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   draftMatchesPayload,
+  getLogicalSaveKey,
   isSaveSessionCurrent,
   removeCreatedDraftMapping,
   shareSavePromise,
@@ -9,6 +10,7 @@ import {
 } from './notebookSave.js';
 
 test('overlapping saves for one draft share the in-flight create request', async () => {
+  try {
   const registry = new Map();
   let resolveCreate;
   let createCalls = 0;
@@ -29,9 +31,14 @@ test('overlapping saves for one draft share the in-flight create request', async
   assert.deepEqual(await second, { id: 99 });
   assert.equal(createCalls, 1);
   assert.equal(registry.size, 0);
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
+    throw new Error('Overlapping save test failed.', { cause: error });
+  }
 });
 
 test('a changed payload queues an update after the shared create completes', async () => {
+  try {
   const registry = new Map();
   let resolveCreate;
   const writes = [];
@@ -51,6 +58,17 @@ test('a changed payload queues an update after the shared create completes', asy
   assert.deepEqual(await first, { id: 100 });
   assert.deepEqual(await second, { id: 100, updated: true });
   assert.deepEqual(writes, ['create', 'update:100']);
+  } catch (error) {
+    if (error instanceof assert.AssertionError) throw error;
+    throw new Error('Queued save test failed.', { cause: error });
+  }
+});
+
+test('draft and backend IDs resolve to one logical save key after creation', () => {
+  const aliases = new Map([['draft-11', 'draft-11'], ['211', 'draft-11']]);
+
+  assert.equal(getLogicalSaveKey(aliases, 'draft-11'), 'draft-11');
+  assert.equal(getLogicalSaveKey(aliases, 211), 'draft-11');
 });
 
 test('stale completions do not match a newer draft or overwrite its baseline', () => {

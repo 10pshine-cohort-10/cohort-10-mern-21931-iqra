@@ -16,6 +16,12 @@ export function shareSavePromise(registry, key, payloadKey, operation) {
   return sharedPromise;
 }
 
+/** @param {Map<string, string>} logicalKeys @param {string | number} noteId */
+export function getLogicalSaveKey(logicalKeys, noteId) {
+  const id = String(noteId);
+  return logicalKeys.get(id) || id;
+}
+
 /** @param {{ title: string, html: string } | undefined} draft @param {{ title: string, content: string }} payload */
 export function draftMatchesPayload(draft, payload) {
   return Boolean(draft) &&

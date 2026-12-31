@@ -23,6 +23,7 @@ import {
 } from './notebookHelpers';
 import {
   draftMatchesPayload,
+  getLogicalSaveKey,
   isSaveSessionCurrent,
   removeCreatedDraftMapping,
   shareSavePromise,
@@ -137,6 +138,7 @@ export function NotebookDetailView({
   const [draftEdits, setDraftEdits] = useState({});
   const draftEditsRef = useRef({});
   const createdDraftNoteIdsRef = useRef(new Map());
+  const logicalSaveKeysRef = useRef(new Map());
   const savePromisesRef = useRef(new Map());
   const [createdDraftNoteIds, setCreatedDraftNoteIds] = useState(() => new Map());
   const [persistedBaselines, setPersistedBaselines] = useState({});
@@ -608,12 +610,20 @@ export function NotebookDetailView({
         }
         if (!created?.id) throw new Error('Unable to confirm the saved page. Please retry.');
         const newKey = created?.id !== undefined ? String(created.id) : null;
+        logicalSaveKeysRef.current.set(oldKey, oldKey);
+        logicalSaveKeysRef.current.set(newKey, oldKey);
         if (deferLocalCommit) {
           createdDraftNoteIdsRef.current.set(oldKey, created.id);
           setCreatedDraftNoteIds(new Map(createdDraftNoteIdsRef.current));
           return created;
         }
         if (newKey) {
+          setPersistedBaselines((prev) => {
+            const next = { ...prev };
+            delete next[oldKey];
+            delete next[newKey];
+            return next;
+          });
           setNoteMetaMap((prev) => {
             const migrated = {
               mood: pageNote.mood || 'calm',
@@ -657,6 +667,12 @@ export function NotebookDetailView({
         expectedAuthSessionVersion: boundAuthSessionVersionRef.current,
         expectedOwnerId: userId,
       });
+      setPersistedBaselines((prev) => {
+        const next = { ...prev };
+        delete next[String(pageNote.id)];
+        if (updated?.id !== undefined) delete next[String(updated.id)];
+        return next;
+      });
       setSavedAt(Date.now());
       return updated && typeof updated === 'object' ? updated : pageNote;
       } catch (error) {
@@ -668,7 +684,10 @@ export function NotebookDetailView({
   );
 
   const handleSavePage = useCallback((pageNote, payload, options = {}) => {
-    const logicalDraftId = String(pageNote.id);
+    const logicalDraftId = getLogicalSaveKey(
+      logicalSaveKeysRef.current,
+      pageNote.id
+    );
     const payloadKey = JSON.stringify({
       title: payload.title,
       content: serializeTipTapHtml(payload.content),
@@ -714,6 +733,16 @@ export function NotebookDetailView({
     (noteId) => draftEditsRef.current[String(noteId)],
     []
   );
+
+  const consumePersistedBaseline = useCallback((noteId, version) => {
+    setPersistedBaselines((prev) => {
+      const key = String(noteId);
+      if (prev[key]?.version !== version) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const handleDirtyChange = useCallback((noteId, isDirty) => {
     setDirtyMap((prev) =>
@@ -765,6 +794,7 @@ export function NotebookDetailView({
               ? serializeTipTapHtml(saved.content)
               : entry.payload.content,
             version: ++persistedBaselineVersionRef.current,
+            deferDraftCleanup: true,
           };
           setPersistedBaselines((prev) => {
             const next = { ...prev, [entry.id]: baseline };
@@ -819,6 +849,11 @@ export function NotebookDetailView({
         draftEditsRef.current = nextDraftEdits;
         setDraftEdits(nextDraftEdits);
         setDirtyMap((prev) => {
+          const next = { ...prev };
+          completedDraftIds.forEach((id) => delete next[id]);
+          return next;
+        });
+        setPersistedBaselines((prev) => {
           const next = { ...prev };
           completedDraftIds.forEach((id) => delete next[id]);
           return next;
@@ -985,6 +1020,7 @@ export function NotebookDetailView({
         draft={draftEdits[String(note.id)]}
         persistedBaseline={persistedBaselines[String(note.id)]}
         getDraftForNote={getDraftForNote}
+        onBaselineConsumed={consumePersistedBaseline}
         notebookId={notebook.id}
         theme={theme}
         look={look}

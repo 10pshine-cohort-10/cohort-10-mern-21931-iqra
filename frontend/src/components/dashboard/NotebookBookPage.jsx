@@ -82,6 +82,7 @@ export function NotebookBookPage({
   onDraftChange,
   getDraftForNote,
   persistedBaseline,
+  onBaselineConsumed,
 }) {
   const initialTitle = draft?.title ?? note.title ?? '';
   const initialHtml = draft?.html ?? prepareHtmlForTipTap(note.content || '');
@@ -166,13 +167,24 @@ export function NotebookBookPage({
       currentContent === persistedBaseline.content;
     const parentMatchesBaseline = draftMatchesPayload(currentParentDraft, persistedBaseline);
 
+    if (persistedBaseline.deferDraftCleanup) return;
+
     if (localMatchesBaseline && parentMatchesBaseline) {
       onDraftChange?.(note.id, null);
       setDirtyFlag(false, note.id);
+      onBaselineConsumed?.(note.id, persistedBaseline.version);
       return;
     }
     setDirtyFlag(true, note.id);
-  }, [persistedBaseline, note.id, getDraftForNote, onDraftChange, setDirtyFlag]);
+    onBaselineConsumed?.(note.id, persistedBaseline.version);
+  }, [
+    persistedBaseline,
+    note.id,
+    getDraftForNote,
+    onDraftChange,
+    onBaselineConsumed,
+    setDirtyFlag,
+  ]);
 
   useEffect(() => {
     if (focusOn && editor) {
