@@ -23,6 +23,7 @@ async function register(req, res, next) {
   try {
     const input = validateRegisterInput(req.body);
     const user = await authService.registerUser(input);
+    req.log?.info({ userId: user.id }, 'User registered');
 
     res.status(201).json({
       status: 'success',
@@ -45,6 +46,7 @@ async function login(req, res, next) {
   try {
     const input = validateLoginInput(req.body);
     const { user, token, refreshToken } = await authService.loginUser(input);
+    req.log?.info({ userId: user.id }, 'User logged in');
 
     res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
     res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
@@ -71,6 +73,7 @@ async function refresh(req, res, next) {
     const { user, token, refreshToken } = await authService.refreshSession(
       req.cookies?.[REFRESH_COOKIE_NAME]
     );
+    req.log?.info({ userId: user.id }, 'Authentication session refreshed');
 
     res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
     res.cookie(REFRESH_COOKIE_NAME, refreshToken, getRefreshCookieOptions());
@@ -95,6 +98,7 @@ async function refresh(req, res, next) {
 async function logout(req, res, next) {
   try {
     await authService.logoutUser(req.cookies?.[REFRESH_COOKIE_NAME]);
+    req.log?.info('Logout request processed');
 
     res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
     res.clearCookie(REFRESH_COOKIE_NAME, getClearRefreshCookieOptions());
