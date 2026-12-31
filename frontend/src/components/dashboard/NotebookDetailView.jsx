@@ -106,6 +106,7 @@ function GhostPage({ look, onNew, label }) {
 export function NotebookDetailView({
   userId,
   authSessionVersion,
+  revalidatedAuthSessionVersion,
   user,
   avatarInitial,
   allNotes,
@@ -152,6 +153,13 @@ export function NotebookDetailView({
       isMountedRef.current = false;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (revalidatedAuthSessionVersion !== null &&
+        revalidatedAuthSessionVersion !== undefined) {
+      boundAuthSessionVersionRef.current = revalidatedAuthSessionVersion;
+    }
+  }, [userId, revalidatedAuthSessionVersion]);
 
   const assertSaveSession = useCallback(() => {
     if (!isSaveSessionCurrent(

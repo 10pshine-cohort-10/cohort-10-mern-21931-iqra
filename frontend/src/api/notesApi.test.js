@@ -82,6 +82,9 @@ test('a note save bound to an earlier account session is rejected before transpo
       (error) => error.code === 'ERR_CANCELED'
     );
     assert.equal(transportCalls, 0);
+  } catch (error) {
+    error.testContext = 'stale note save must fail before transport';
+    throw error;
   } finally {
     apiClient.defaults.adapter = previousAdapter;
   }

@@ -115,6 +115,7 @@ describe('Notes CRUD API', function () {
 
   describe('POST /api/notes', function () {
     it('rejects a draft owner that does not match the authenticated cookie account', async function () {
+      try {
       const draftOwner = await createAuthenticatedUser('draft-owner');
       const activeSessionOwner = await createAuthenticatedUser('active-session');
 
@@ -131,6 +132,9 @@ describe('Notes CRUD API', function () {
         [activeSessionOwner.userId, 'Private draft']
       );
       expect(rows).to.have.length(0);
+      } catch (error) {
+        throw error;
+      }
     });
 
     it('creates a note, sanitizes content, trims title, and excludes user_id', async function () {

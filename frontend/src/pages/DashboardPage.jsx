@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getApiErrorMessage } from '../api/authApi';
-import { getAuthSessionVersion } from '../api/apiClient';
+import apiClient, { getAuthSessionVersion } from '../api/apiClient';
 import {
   createNote,
   deleteNote,
@@ -45,6 +45,25 @@ import './DashboardPage.css';
 
 const NoteEditorView = lazy(() => import('../components/dashboard/NoteEditorView'));
 const HEADER_SCALE = 0.9;
+
+/**
+ * Request binding used to keep a note write attached to its original auth session.
+ * @typedef {Object} NoteSaveRequestContext
+ * @property {number} [expectedAuthSessionVersion]
+ * @property {string | number} [expectedOwnerId]
+ */
+
+/**
+ * Dashboard note shape returned by the notes API.
+ * @typedef {Object} DashboardNote
+ * @property {string | number} id
+ * @property {string} title
+ * @property {string | null} content
+ * @property {string} [createdAt]
+ * @property {string} [updatedAt]
+ */
+
+/** @typedef {{ title?: string, content?: string }} NoteSaveUpdates */
 
 function useStretch(pageRef) {
   useLayoutEffect(() => {
@@ -124,6 +143,7 @@ function DashboardPageContent({ onNavigate }) {
   const notesError = requestStateIsCurrent ? notesRequestState.error : '';
   const [logoutError, setLogoutError] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [revalidatedSession, setRevalidatedSession] = useState(null);
 
   const [workspaceRecord, setWorkspaceRecord] = useState(() => ({
     ownerId: userId,
@@ -569,6 +589,12 @@ function DashboardPageContent({ onNavigate }) {
     }
   }
 
+  /**
+   * @param {string | number} noteId
+   * @param {NoteSaveUpdates} updates
+   * @param {NoteSaveRequestContext} [requestContext]
+   * @returns {Promise<DashboardNote | false>}
+   */
   async function handleUpdateNote(
     noteId,
     updates,
@@ -654,14 +680,38 @@ function DashboardPageContent({ onNavigate }) {
         replace: true,
       });
     } catch (error) {
-      setLogoutError(
-        getApiErrorMessage(error, 'Unable to sign out right now. Please retry.')
+      const message = getApiErrorMessage(
+        error,
+        'Unable to sign out right now. Please retry.'
       );
+      setLogoutError(message);
+      try {
+        const response = await apiClient.get('/api/auth/me');
+        const verifiedUser = response.data?.user;
+        if (
+          verifiedUser &&
+          String(verifiedUser.id) === String(userId) &&
+          isCurrentOwner(currentUserIdRef.current, userId)
+        ) {
+          setRevalidatedSession({
+            ownerId: userId,
+            version: getAuthSessionVersion(),
+          });
+        }
+      } catch {
+        // Keep notebook writes blocked when the current account cannot be verified.
+      }
     } finally {
       setIsLoggingOut(false);
     }
   }
 
+  /**
+   * @param {string} notebookId
+   * @param {Pick<DashboardNote, 'title' | 'content'>} payload
+   * @param {NoteSaveRequestContext} [requestContext]
+   * @returns {Promise<DashboardNote | undefined>}
+   */
   async function handleCreateNotebookPage(
     notebookId,
     payload,
@@ -947,6 +997,12 @@ function DashboardPageContent({ onNavigate }) {
           key={`${userId}-${selectedNotebook.id}`}
           userId={userId}
           authSessionVersion={getAuthSessionVersion()}
+          revalidatedAuthSessionVersion={
+            revalidatedSession &&
+            String(revalidatedSession.ownerId) === String(userId)
+              ? revalidatedSession.version
+              : null
+          }
           user={user}
           avatarInitial={avatarInitial}
           allNotes={notes}
