@@ -34,3 +34,7 @@ export async function runLogoutOperation(logoutRequest, isCurrent, clearSession)
 export function clearSessionOnUnauthenticatedError(error, clearSession) {
   if (error?.response?.status === 401) clearSession();
 }
+
+export function shouldShowSessionCheckError(error, hasAuthenticatedUser) {
+  return error?.response?.status !== 401 && !hasAuthenticatedUser;
+}

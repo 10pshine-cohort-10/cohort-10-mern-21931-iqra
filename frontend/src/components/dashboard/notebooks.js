@@ -3,21 +3,34 @@ import coverPlanner from '../../assets/dashboard/nb-planner.png';
 import coverPersonal from '../../assets/dashboard/nb-personal.png';
 import coverMagical from '../../assets/dashboard/nb-magical.png';
 import {
+  DEFAULT_SEARCH_STATE,
+  NOTEBOOK_BOOK_THEMES,
+  NOTEBOOK_TAB_COLORS,
   NOTEBOOK_THEME_PALETTES,
+  NOTE_MOODS,
   STARTER_NOTEBOOK_DEFINITIONS,
   buildChecklistHtml,
+  formatFullNoteDate,
+  formatSavedLabel,
+  formatShortNoteDate,
   getContentPreview,
   getDashboardGreeting,
+  getDashboardTagline,
   getFirstName,
   getMatchingNotes,
+  getNoteDateGroupLabel,
   getReadableText,
+  getSearchViewState,
+  getSpreadIndexForNote,
+  groupAndFilterNotebookNotes,
   hasVisitedDashboard,
+  loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
-  mergeFetchedNotes,
-  markNoteDeleted,
-  mergeNotebooks,
+  readPolaroidImageFile,
+  resetDashboardSearch,
   resolveNoteNotebookId,
+  saveNoteMetaMap,
   saveWorkspaceState,
 } from './notebookHelpers';
 
@@ -33,22 +46,36 @@ export const STARTER_NOTEBOOKS = STARTER_NOTEBOOK_DEFINITIONS.map((item) => ({
   ...COVER_THEMES[item.theme],
 }));
 
-export function getAllNotebooks(customNotebooks) {
-  return mergeNotebooks(STARTER_NOTEBOOKS, customNotebooks, COVER_THEMES);
+export function getAllNotebooks() {
+  return STARTER_NOTEBOOKS;
 }
 
 export {
+  DEFAULT_SEARCH_STATE,
+  NOTEBOOK_BOOK_THEMES,
+  NOTEBOOK_TAB_COLORS,
+  NOTE_MOODS,
   buildChecklistHtml,
+  formatFullNoteDate,
+  formatSavedLabel,
+  formatShortNoteDate,
   getContentPreview,
   getDashboardGreeting,
+  getDashboardTagline,
   getFirstName,
   getMatchingNotes,
+  getNoteDateGroupLabel,
   getReadableText,
+  getSearchViewState,
+  getSpreadIndexForNote,
+  groupAndFilterNotebookNotes,
   hasVisitedDashboard,
+  loadNoteMetaMap,
   loadWorkspaceState,
   markDashboardVisited,
-  mergeFetchedNotes,
-  markNoteDeleted,
+  readPolaroidImageFile,
+  resetDashboardSearch,
   resolveNoteNotebookId,
+  saveNoteMetaMap,
   saveWorkspaceState,
 };

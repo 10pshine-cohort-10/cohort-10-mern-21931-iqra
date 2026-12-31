@@ -5,6 +5,7 @@ import {
   createAuthOperationTracker,
   createSerialOperationQueue,
   runLogoutOperation,
+  shouldShowSessionCheckError,
 } from './authOperation.js';
 
 test('a newer login or logout owns auth state over an older restoration', () => {
@@ -168,4 +169,23 @@ test('transient profile failures preserve a user established by refresh', () => 
     user.id = null;
   });
   assert.equal(user.id, null);
+});
+
+test('a transient /me retry error does not block a user already restored by refresh', () => {
+  const restoredUser = { id: 'refreshed-user' };
+  const transientError = { response: { status: 500 } };
+  let sessionCheckError = false;
+
+  if (shouldShowSessionCheckError(transientError, restoredUser !== null)) {
+    sessionCheckError = true;
+  }
+
+  assert.equal(sessionCheckError, false);
+  assert.equal(restoredUser.id, 'refreshed-user');
+});
+
+test('a transient session check error still offers retry when no user was restored', () => {
+  assert.equal(shouldShowSessionCheckError(new Error('network failure'), false), true);
+  assert.equal(shouldShowSessionCheckError({ response: { status: 500 } }, false), true);
+  assert.equal(shouldShowSessionCheckError({ response: { status: 401 } }, false), false);
 });

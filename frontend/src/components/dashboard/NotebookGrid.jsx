@@ -13,7 +13,7 @@ export function NotebookGrid({
       className="notebooks-section"
       aria-labelledby="my-notebooks-heading"
     >
-      <div className="section-title-bar">
+      <div className="section-title-bar section-title-notebooks fx">
         <img
           src={flowerIconImg}
           alt=""
@@ -27,7 +27,7 @@ export function NotebookGrid({
       </div>
 
       {notebooks.length === 0 ? (
-        <div className="notebook-empty-card">
+        <div className="notebook-empty-card notebook-filter-empty fx">
           <p className="notebook-empty-copy">
             No notebooks match your current search or filter.
           </p>
@@ -41,7 +41,7 @@ export function NotebookGrid({
         </div>
       ) : (
         <div className="notebooks-grid">
-          {notebooks.map((notebook) => {
+          {notebooks.map((notebook, index) => {
             const isOpening = openingNotebookId === notebook.id;
             const isDimmed = Boolean(openingNotebookId && !isOpening);
 
@@ -49,10 +49,17 @@ export function NotebookGrid({
               <button
                 key={notebook.id}
                 type="button"
+                data-nb={notebook.id}
+                style={{ '--i': index }}
                 className={`notebook-card-btn ${isOpening ? 'is-opening' : ''} ${
                   isDimmed ? 'is-dimmed' : ''
                 }`}
-                onClick={() => onOpenNotebook(notebook.id)}
+                onClick={(event) =>
+                  onOpenNotebook(
+                    notebook.id,
+                    event.currentTarget.getBoundingClientRect()
+                  )
+                }
                 aria-label={`Open ${notebook.name} notebook`}
                 aria-busy={isOpening}
               >
@@ -67,11 +74,6 @@ export function NotebookGrid({
                   <div className="notebook-cover-flap">
                     <div className="notebook-cover-face notebook-cover-front">
                       <img src={notebook.cover} alt="" className="notebook-cover-img" draggable="false" />
-                      {!notebook.isStarter && (
-                        <div className="notebook-label-overlay notebook-label-custom">
-                          <span className="notebook-label-name">{notebook.name}</span>
-                        </div>
-                      )}
                     </div>
                     <div className="notebook-cover-face notebook-cover-back" aria-hidden="true" />
                   </div>

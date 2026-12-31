@@ -16,7 +16,11 @@ export function ProtectedRoute({ onNavigate, children }) {
     }
   }, [isLoading, sessionCheckError, user, onNavigate]);
 
-  if (isLoading || sessionCheckError) {
+  if (isLoading) {
+    return null;
+  }
+
+  if (sessionCheckError) {
     return (
       <SessionCheckScreen
         hasError={sessionCheckError}

@@ -4,7 +4,7 @@ import {
   SearchIcon,
   SlidersIcon,
 } from './DashboardIcons';
-import { getContentPreview } from './notebooks';
+import { getContentPreview, getSearchViewState } from './notebooks';
 
 const FILTER_OPTIONS = [
   { id: 'all', label: 'All notebooks' },
@@ -27,17 +27,25 @@ export function DashboardSearch({
   setNotebookFilter,
   notebookSort,
   setNotebookSort,
-  onCreateNotebook,
+  onCreateNote,
   normalizedQuery,
   matchingNotes,
   notesError,
   isLoadingNotes,
   onSelectNote,
+  onResetSearch,
 }) {
+  const searchViewState = getSearchViewState({
+    normalizedQuery,
+    notesError,
+    isLoadingNotes,
+    matchingCount: matchingNotes.length,
+  });
+
   return (
     <>
       <div className="search-controls-row">
-        <div className="scrapbook-search-box">
+        <div className="scrapbook-search-box fx">
           <SearchIcon className="scrapbook-search-icon" width={18} height={18} />
           <input
             id="notes-search"
@@ -61,13 +69,13 @@ export function DashboardSearch({
         </div>
         <button
           type="button"
-          className="scrapbook-pill-btn scrapbook-pill-btn-pink"
-          onClick={onCreateNotebook}
+          className="scrapbook-pill-btn scrapbook-pill-btn-pink search-new-note-btn fx"
+          onClick={onCreateNote}
         >
           <PlusIcon width={16} height={16} />
-          <span>New Notebook</span>
+          <span>New Note</span>
         </button>
-        <div className="popover-anchor" data-popover-container="true">
+        <div className="popover-anchor search-filter-anchor fx" data-popover-container="true">
           <button
             type="button"
             className={`filter-icon-btn ${
@@ -125,29 +133,42 @@ export function DashboardSearch({
 
       {normalizedQuery && (
         <section className="search-results-section" aria-label="Matching notes">
-          <div className="section-ribbon-heading">
-            <h2 className="section-ribbon-wash">Matching Notes</h2>
+          <div className="section-title-bar section-title-bar-compact">
+            <h2 className="section-title-heading search-results-heading">
+              Matching Notes
+            </h2>
+            <i className="section-title-rule" aria-hidden="true" />
           </div>
           {notesError ? (
-            <p className="notebook-empty-copy" role="status">
+            <p className="notebook-empty-copy search-status-copy" role="status">
               Search is unavailable until your notes finish loading.
             </p>
           ) : isLoadingNotes ? (
-            <p className="notebook-empty-copy" role="status">
+            <p className="notebook-empty-copy search-status-copy" role="status">
               Searching your notes…
             </p>
-          ) : matchingNotes.length === 0 ? (
-            <p className="notebook-empty-copy" role="status">
-              No notes found.
-            </p>
+          ) : searchViewState === 'empty' ? (
+            <div className="search-empty-state" role="status">
+              <h3 className="search-empty-title">No matching notes found</h3>
+              <p className="search-empty-copy">
+                Try another search, or reset to see all your notebooks.
+              </p>
+              <button
+                type="button"
+                className="search-reset-btn"
+                onClick={onResetSearch}
+              >
+                Reset Search
+              </button>
+            </div>
           ) : (
-            <div className="search-results-list">
+            <div className={`search-results-list ${matchingNotes.length === 1 ? 'is-single-result' : ''}`}>
               {matchingNotes.map((note) => (
                 <button
                   key={note.id}
                   type="button"
                   className="search-note-hit"
-                  onClick={() => onSelectNote(note.notebookId)}
+                  onClick={() => onSelectNote(note.notebookId, note.id)}
                 >
                   <span className="search-note-nb-badge">{note.notebookName}</span>
                   <span className="search-note-title">{note.title}</span>

@@ -3,6 +3,7 @@ import axios from 'axios';
 /**
  * @typedef {import('axios').InternalAxiosRequestConfig & {
  *   _authSessionVersion?: number
+ *   _expectedAuthSessionVersion?: number
  * }} AuthSessionRequestConfig
  */
 
@@ -168,6 +169,10 @@ function advanceAuthSessionVersion() {
   authSessionVersion += 1;
 }
 
+function getAuthSessionVersion() {
+  return authSessionVersion;
+}
+
 function logoutAfterPendingRefresh(logoutRequest) {
   if (logoutPromise) {
     return logoutPromise;
@@ -193,6 +198,14 @@ apiClient.interceptors.request.use(
   /** @param {AuthSessionRequestConfig} config */
   (config) => {
     if (!isRefreshExcludedRequest(config)) {
+      if (
+        config._expectedAuthSessionVersion !== undefined &&
+        config._expectedAuthSessionVersion !== authSessionVersion
+      ) {
+        throw new axios.CanceledError(
+          'Authentication session changed before the request was sent.'
+        );
+      }
       config._authSessionVersion = authSessionVersion;
     }
     return config;
@@ -253,6 +266,7 @@ export {
   API_BASE_URL,
   AUTH_REFRESH_LOCK_NAME,
   advanceAuthSessionVersion,
+  getAuthSessionVersion,
   configureAuthInterceptor,
   logoutAfterPendingRefresh,
   runWithAuthRefreshLock,

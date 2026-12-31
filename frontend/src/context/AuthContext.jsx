@@ -15,6 +15,7 @@ import {
   createAuthOperationTracker,
   createSerialOperationQueue,
   runLogoutOperation,
+  shouldShowSessionCheckError,
 } from './authOperation';
 import { AuthContext } from './auth-context';
 
@@ -150,7 +151,9 @@ export function AuthProvider({ children }) {
               userRef.current = null;
               setUser(null);
             });
-          } else {
+          } else if (
+            shouldShowSessionCheckError(error, userRef.current !== null)
+          ) {
             setSessionCheckError(true);
           }
         }

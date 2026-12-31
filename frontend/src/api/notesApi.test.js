@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import apiClient from './apiClient.js';
+import { advanceAuthSessionVersion, getAuthSessionVersion } from './apiClient.js';
 import {
   createNote,
   deleteNote,
@@ -47,6 +48,43 @@ test('notes API methods use the configured client and return response data', asy
     assert.deepEqual(requests[0].params, params);
     assert.deepEqual(JSON.parse(requests[2].data), createData);
     assert.deepEqual(JSON.parse(requests[3].data), updateData);
+  } finally {
+    apiClient.defaults.adapter = previousAdapter;
+  }
+});
+
+test('a note save bound to an earlier account session is rejected before transport', async () => {
+  const previousAdapter = apiClient.defaults.adapter;
+  let transportCalls = 0;
+  apiClient.defaults.adapter = async (config) => {
+    transportCalls += 1;
+    return {
+      config,
+      data: { note: { id: 1 } },
+      headers: {},
+      status: 200,
+      statusText: 'OK',
+    };
+  };
+
+  try {
+    const draftOwnerSession = getAuthSessionVersion();
+    advanceAuthSessionVersion();
+
+    await assert.rejects(
+      createNote(
+        { title: 'Account A draft', content: '' },
+        {
+          expectedAuthSessionVersion: draftOwnerSession,
+          expectedOwnerId: 'account-a',
+        }
+      ),
+      (error) => error.code === 'ERR_CANCELED'
+    );
+    assert.equal(transportCalls, 0);
+  } catch (error) {
+    error.testContext = 'stale note save must fail before transport';
+    throw error;
   } finally {
     apiClient.defaults.adapter = previousAdapter;
   }

@@ -18,7 +18,7 @@ const LOGO_PATH = {
 
 const CW = 292;
 const CH = 120;
-const LW = 244;
+const LW = 232;
 const LH = LW / LOGO_PATH.aspect;
 const LTOP = CH - LH;
 const PX = 0.25 * 0.72;
@@ -26,7 +26,7 @@ const PX = 0.25 * 0.72;
 const toBox = ([px, py]) => [(px / 100) * LW, LTOP + (py / 100) * LH];
 const PATH = LOGO_PATH.pts.map(toBox);
 const END = PATH[PATH.length - 1];
-const REST = [END[0] + 22, END[1] + 2];
+const REST = [END[0] + 26, END[1] + 2];
 
 const T_IN = 900;
 const T_DRAW = 3600;
