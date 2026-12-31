@@ -98,7 +98,7 @@ async function refresh(req, res, next) {
 async function logout(req, res, next) {
   try {
     await authService.logoutUser(req.cookies?.[REFRESH_COOKIE_NAME]);
-    req.log?.info('User logged out');
+    req.log?.info('Logout request processed');
 
     res.clearCookie(AUTH_COOKIE_NAME, getClearCookieOptions());
     res.clearCookie(REFRESH_COOKIE_NAME, getClearRefreshCookieOptions());
