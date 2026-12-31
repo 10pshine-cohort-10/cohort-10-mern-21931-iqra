@@ -1,5 +1,22 @@
 import { useState } from 'react';
 
+/**
+ * @typedef {Object} FormFieldProps
+ * @property {string} id
+ * @property {string} name
+ * @property {string} label
+ * @property {string} [type]
+ * @property {string} value
+ * @property {import('react').ChangeEventHandler<HTMLInputElement>} onChange
+ * @property {string} [placeholder]
+ * @property {string} [autoComplete]
+ * @property {string} [error]
+ * @property {string} [hint]
+ * @property {boolean} [required]
+ * @property {boolean} [disabled]
+ */
+
+/** @param {FormFieldProps} props */
 export function FormField({
   id,
   name,
@@ -11,6 +28,7 @@ export function FormField({
   autoComplete,
   error,
   hint,
+  required = false,
   disabled = false,
 }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +56,7 @@ export function FormField({
           onChange={onChange}
           placeholder={placeholder}
           autoComplete={autoComplete}
+          required={required}
           disabled={disabled}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy}

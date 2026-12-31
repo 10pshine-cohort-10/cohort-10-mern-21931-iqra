@@ -1,4 +1,26 @@
-import apiClient from './apiClient';
+import apiClient, { runWithAuthRefreshLock } from './apiClient.js';
+
+/**
+ * @typedef {Object} LoginCredentials
+ * @property {string} email
+ * @property {string} password
+ */
+
+/**
+ * @typedef {Object} AuthenticatedUser
+ * @property {number | string} id
+ * @property {string} fullName
+ * @property {string} email
+ * @property {string} createdAt
+ * @property {string} updatedAt
+ */
+
+/**
+ * @typedef {Object} LoginResponse
+ * @property {'success'} status
+ * @property {string} message
+ * @property {AuthenticatedUser} user
+ */
 
 export async function registerUser({ fullName, email, password }) {
   const response = await apiClient.post('/api/auth/register', {
@@ -9,12 +31,25 @@ export async function registerUser({ fullName, email, password }) {
   return response.data;
 }
 
+/**
+ * @param {LoginCredentials} credentials
+ * @returns {Promise<LoginResponse>}
+ */
 export async function loginUser({ email, password }) {
   const response = await apiClient.post('/api/auth/login', {
     email,
     password,
   });
   return response.data;
+}
+
+/**
+ * Logs in while holding the shared cross-tab authentication lock.
+ * @param {LoginCredentials} credentials
+ * @returns {Promise<LoginResponse>}
+ */
+export function loginUserWithAuthLock(credentials) {
+  return runWithAuthRefreshLock(() => loginUser(credentials));
 }
 
 export async function logoutUser() {
