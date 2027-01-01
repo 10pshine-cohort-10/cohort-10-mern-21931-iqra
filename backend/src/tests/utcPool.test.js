@@ -155,6 +155,7 @@ describe('UTC database pool initialization', function () {
   it('releases the connection when an application query or execute fails', async function () {
     let releaseCount = 0;
 
+    /** @type {ConnectionFixture} */
     const connection = {
       query: async (sql) => {
         if (sql === UTC_SETUP_QUERY) {
