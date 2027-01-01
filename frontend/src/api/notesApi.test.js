@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from '@jest/globals';
 import apiClient from './apiClient.js';
 import { advanceAuthSessionVersion, getAuthSessionVersion } from './apiClient.js';
 import {
