@@ -151,4 +151,34 @@ describe('UTC database pool initialization', function () {
       throw error;
     }
   });
+
+  it('releases the connection when an application query or execute fails', async function () {
+    let releaseCount = 0;
+
+    /** @type {ConnectionFixture} */
+    const connection = {
+      query: async (sql) => {
+        if (sql === UTC_SETUP_QUERY) {
+          return [[], []];
+        }
+        throw new Error('Application query failed');
+      },
+      execute: async () => {
+        throw new Error('Application execute failed');
+      },
+      release() {
+        releaseCount += 1;
+      },
+      destroy() {
+        throw new Error('Initialized connection should not be destroyed');
+      },
+    };
+
+    const pool = configureUtcPool(createPool(connection));
+
+    await assert.rejects(pool.query('SELECT 1'), /Application query failed/);
+    await assert.rejects(pool.execute('SELECT 2'), /Application execute failed/);
+
+    assert.equal(releaseCount, 2);
+  });
 });
