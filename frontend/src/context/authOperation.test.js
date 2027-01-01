@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from '@jest/globals';
 import {
   clearSessionOnUnauthenticatedError,
   createAuthOperationTracker,
@@ -123,7 +123,7 @@ test('logout failure leaves the current session intact and propagates the error'
         cleared = true;
       }
     ),
-    error
+    (actualError) => actualError === error
   );
 
   assert.equal(cleared, false);
